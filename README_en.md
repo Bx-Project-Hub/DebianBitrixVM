@@ -254,5 +254,5 @@ If the menu breaks due to experiments or modifications — just **run the update
 
 # **Support, Localization, and Suggestions**
 If you have questions or suggestions, join:
-[**Telegram Support Chat**](https://t.me/bitrix_ferma)
+[**Telegram Support Chat**](https://t.me/CheapBitrix)
 

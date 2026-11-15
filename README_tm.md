@@ -246,5 +246,5 @@ Eger menýu synaglaryňyz ýa-da üýtgetmeler sebäpli işlemese — **täzelen
 
 # **Goldaw, lokalizasiýa we teklipler**
 Soraglaryňyz ýa-da teklipleriňiz bar bolsa, şu ýere goşulyň:
-[**Telegram goldaw çaty**](https://t.me/bitrix_ferma)
+[**Telegram goldaw çaty**](https://t.me/CheapBitrix)
 

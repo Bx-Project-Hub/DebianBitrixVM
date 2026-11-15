@@ -246,5 +246,5 @@ Agar menyu tajribalar yoki o‘zgartirishlar natijasida buzilgan bo‘lsa — **
 
 # **Qo‘llab-quvvatlash, lokalizatsiya va takliflar**
 Savollaringiz yoki takliflaringiz bo‘lsa, qo‘shiling:
-[**Telegram qo‘llab-quvvatlash guruhi**](https://t.me/bitrix_ferma)
+[**Telegram qo‘llab-quvvatlash guruhi**](https://t.me/CheapBitrix)
 

@@ -731,5 +731,5 @@ sync; echo s > /proc/sysrq-trigger; echo u > /proc/sysrq-trigger; echo b > /proc
 
 # **Поддержка, вопросы по локализации решений и шаблонов Битрикс на языки, предложения**
 Если у вас есть вопросы или предложения, присоединяйтесь:
-[**Telegram-чат поддержки**](https://t.me/bitrix_ferma)
+[**Telegram-чат поддержки**](https://t.me/CheapBitrix)
 

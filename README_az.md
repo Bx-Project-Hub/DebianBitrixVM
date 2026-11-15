@@ -247,5 +247,5 @@ update_menu
 
 # **Dəstək, lokalizasiya və təkliflər**
 Əgər sualınız və ya təklifiniz varsa, aşağıdakı qrupa qoşulun:
-[**Telegram dəstək qrup**](https://t.me/bitrix_ferma)
+[**Telegram dəstək qrup**](https://t.me/CheapBitrix)
 
