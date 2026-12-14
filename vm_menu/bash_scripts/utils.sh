@@ -332,6 +332,30 @@ function get_disk_usage_root() {
     df -Ph / 2>/dev/null | awk 'NR==2{printf "%s / %s (%s)", $3, $2, $5}'
 }
 
+# Устройства под корневой ФС, включая физические диски под LVM и RAID.
+function get_root_disks() {
+    local source disks name type size transport
+    source="$(findmnt --noheadings --nofsroot --output SOURCE --target / 2>/dev/null)" || return 1
+    [[ "$source" == /dev/* ]] || return 1
+    disks="$(lsblk --inverse --raw --noheadings --output KNAME,TYPE,SIZE,TRAN -- "$source" 2>/dev/null)" || return 1
+
+    local -A seen=()
+    while read -r name type size transport; do
+        [[ "$type" == disk && -z "${seen[$name]:-}" ]] || continue
+        seen[$name]=1
+        case "$transport" in
+            nvme) transport=NVMe ;;
+            '') case "$name" in
+                    nvme[0-9]*n[0-9]*) transport=NVMe ;;
+                    vd[a-z]*) transport=VirtIO ;;
+                    *) transport="$(t status.transport_unknown)" ;;
+                esac ;;
+            *) transport="${transport^^}" ;;
+        esac
+        printf '%s · %s · %s\n' "$name" "$size" "$transport"
+    done <<< "$disks"
+}
+
 # Аптайм: "3 ч 28 мин"
 function get_uptime_short() {
     local s d h m
@@ -412,6 +436,19 @@ function render_status_panel() {
 
     # Подписи выравниваются по ширине 11 символов: plain-строка нужна для расчёта
     # ширины панели, colored — тот же текст с ANSI-цветами.
+    local system_state system_message system_color
+    system_state="${STATUS_SYSTEM_STATE:-unknown}"
+    system_message="$(t "status.system_$system_state")"
+    system_color="$C_YELLOW"
+    case "$system_state" in
+        running) system_color="$C_GREEN" ;;
+        degraded|maintenance) system_color="$C_RED" ;;
+    esac
+    local l_system
+    l_system="$(pad_right "$(t status.system)" 11)"
+    status_panel_row "${l_system}${system_message}" \
+        "${C_GREY}${l_system}${C_RESET}${system_color}${system_message}${C_RESET}"
+
     local l_load l_cpu l_mem l_disk l_uptime
     l_load="$(pad_right "$(t status.load)" 11)"
     l_cpu="$(pad_right "CPU" 11)"
@@ -435,6 +472,13 @@ function render_status_panel() {
     status_panel_row "$disk_plain" \
         "${C_GREY}${l_disk}${C_RESET}$(severity_color "${STATUS_DISK_PCT:-0}")${STATUS_DISK}${C_RESET}"
 
+    local disk disk_label
+    disk_label="$(pad_right "$(t status.device)" 11)"
+    for disk in "${STATUS_ROOT_DISKS[@]}"; do
+        status_panel_row "${disk_label}${disk}" "${C_GREY}${disk_label}${C_RESET}${disk}"
+        disk_label="$(pad_right "" 11)"
+    done
+
     local uptime_plain="${l_uptime}${STATUS_UPTIME}"
     status_panel_row "$uptime_plain" \
         "${C_GREY}${l_uptime}${C_RESET}${STATUS_UPTIME}"
@@ -445,6 +489,16 @@ function render_status_panel() {
 # Собираем данные панели (вызывается из do_load_menu раз за отрисовку).
 function collect_status_panel() {
     [ "${BS_STATUS_PANEL:-true}" = true ] || return 0
+
+    STATUS_SYSTEM_STATE="$(systemctl is-system-running 2>/dev/null)" || true
+    case "$STATUS_SYSTEM_STATE" in
+        running|degraded|maintenance|starting|initializing|stopping|offline) ;;
+        *) STATUS_SYSTEM_STATE=unknown ;;
+    esac
+
+    local root_disks
+    root_disks="$(get_root_disks)" || root_disks=""
+    mapfile -t STATUS_ROOT_DISKS <<< "${root_disks:-$(t status.device_unknown)}"
 
     STATUS_LOAD="$(get_load_average)"
     STATUS_CPU_COUNT="$(get_cpu_count)"
@@ -514,30 +568,13 @@ function get_push_server_version() {
     awk -F'"' '/"version"/{print $4; exit}' "$f" 2>/dev/null
 }
 
-# Установленные дополнения (по наличию unit-файлов)
-function get_installed_addons() {
-    local addons=()
+# Дополнения BitrixVM с установленными unit-файлами systemd.
+function get_installed_addon_units() {
     local units
-    units="$(systemctl list-unit-files --no-legend 2>/dev/null)"
-
-    printf '%s' "$units" | grep -q '^sphinxsearch\.service' && addons+=("Sphinx")
-    printf '%s' "$units" | grep -q '^netdata\.service'      && addons+=("Netdata")
-    if printf '%s' "$units" | grep -q '^rabbitmq-server\.service'; then
-        addons+=("RabbitMQ")
-    fi
-
-    if (( ${#addons[@]} == 0 )); then
-        printf ''
-    else
-        # Внимание: ${array[*]} с многосимвольным IFS склеивает только по первому
-        # символу (","), поэтому собираем строку вручную — с пробелом после запятой.
-        local out="" item
-        for item in "${addons[@]}"; do
-            [ -n "$out" ] && out+=", "
-            out+="$item"
-        done
-        printf '%s' "$out"
-    fi
+    units="$(systemctl list-unit-files --type=service --no-legend --no-pager \
+        sphinxsearch.service netdata.service rabbitmq-server.service transformer.service \
+        postgresql.service memcached.service 2>/dev/null)" || return 1
+    awk '$1 ~ /[.]service$/ { sub(/[.]service$/, "", $1); print $1 }' <<< "$units"
 }
 
 # Автообновление меню по crontab: включено / выключено
@@ -596,7 +633,7 @@ function collect_environment_panel() {
     push_state="$(get_service_state "$BS_PUSH_SERVER_SERVICE_NAME")"
     ENV_PUSH="${push_version:-?}|${push_state}"
 
-    ENV_ADDONS="$(get_installed_addons)"
+    ENV_ADDON_UNITS="$(get_installed_addon_units)" || ENV_ADDON_UNITS=""
 
     ENV_PANEL_READY=1
 }
@@ -673,9 +710,13 @@ function render_environment_panel() {
     status_panel_row "Push&Pull  ${push_version}  ${push_state}" \
         "${C_GREY}Push&Pull${C_RESET}  ${push_version}  ${push_color}${push_state}${C_RESET}"
 
-    if [ -n "${ENV_ADDONS:-}" ]; then
-        status_panel_row "$(t env.addons "${ENV_ADDONS}")" \
-            "${C_GREY}$(t env.addons "${ENV_ADDONS}")${C_RESET}"
+    if [[ -n "${ENV_ADDON_UNITS:-}" ]]; then
+        status_panel_row "$(t env.addon_services)"
+        local unit state
+        while read -r unit; do
+            state="$(get_service_state "$unit")"
+            status_panel_row "  ${unit}=${state}" "  $(service_badge "$unit" "$state")"
+        done <<< "$ENV_ADDON_UNITS"
     else
         status_panel_row "$(t env.addons_none)" \
             "${C_GREY}$(t env.addons_none)${C_RESET}"
@@ -729,9 +770,9 @@ function get_service_state() {
 # Цветной бейдж сервиса для шапки меню: "nginx=active" (зелёный) / "mysql=failed" (красный)
 function service_badge() {
     local name="$1"
-    local state color
+    local state="${2:-}" color
 
-    state="$(get_service_state "$name")"
+    [[ -n "$state" ]] || state="$(get_service_state "$name")"
     case "$state" in
         active)            color="$C_GREEN" ;;
         inactive|failed)   color="$C_RED" ;;

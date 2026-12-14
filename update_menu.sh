@@ -144,6 +144,15 @@ if ! ln -sfn "$FULL_PATH_MENU_FILE" "$DEST_DIR_MENU/menu.sh"; then
     exit 1
 fi
 
+# Успех подтверждаем по версии меню, которое откроет /root/menu.sh.
+installed_entry="$DEST_DIR_MENU/menu.sh"
+installed_version="$(sed -n 's/^BS_VERSION_MENU="\(.*\)"$/\1/p' "$DEST_DIR_MENU/$DIR_NAME_MENU/bash_scripts/config.sh")"
+if [[ ! -L "$installed_entry" || ! "$installed_entry" -ef "$FULL_PATH_MENU_FILE" ||
+      ! -x "$installed_entry" || -z "$new_version" || "$installed_version" != "$new_version" ]]; then
+    echo "Ошибка: не удалось подтвердить установленную версию через $DEST_DIR_MENU/menu.sh." >&2
+    exit 1
+fi
+
 # Лаунчер для команды update_menu и для cron-задачи автообновления:
 # всегда скачивает актуальный скрипт с master, поэтому не устаревает.
 # Лаунчер перезаписывается при каждом обновлении, чтобы не устаревать

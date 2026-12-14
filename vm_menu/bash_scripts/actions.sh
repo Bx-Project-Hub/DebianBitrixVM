@@ -92,9 +92,9 @@ action_check_new_version_menu(){
 }
 
 function action_update_menu() {
-    local menu_file
-    menu_file="$(cd "${dir}/.." 2>/dev/null && pwd)/menu.sh"
-    [[ -f "$menu_file" ]] || menu_file="$BS_PATH_MENU_FILE"
+    # Запущенная копия может находиться в backup_vm_menu после обновления.
+    # Открываем установленное меню по абсолютному пути из конфигурации.
+    local menu_file="$BS_PATH_MENU_FILE"
 
     local update_rc=0
     local update_script

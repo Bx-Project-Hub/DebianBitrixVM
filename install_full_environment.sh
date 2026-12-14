@@ -37,10 +37,33 @@ case "${VERSION_ID:-}" in
     ;;
 esac
 
+# Проверяем реальную доступность локали, включая значения, переданные по SSH.
+current_locale="${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}"
+current_charmap="$(locale charmap 2>&1)" || current_charmap=""
+ru_charmap="$(LC_ALL=ru_RU.UTF-8 locale charmap 2>&1)" || ru_charmap=""
+if [[ "$current_charmap" != "UTF-8" ]]; then
+  export LC_ALL=C.UTF-8
+fi
+
 if [[ "$(dpkg --print-architecture)" != "amd64" ]]; then
   echo "Ошибка: репозитории MySQL/Percona собраны только для amd64." >&2
   echo "Текущая архитектура: $(dpkg --print-architecture)." >&2
   exit 1
+fi
+
+echo "Текущая локаль сеанса: $current_locale"
+if [[ "$ru_charmap" == "UTF-8" ]]; then
+  echo "Локаль ru_RU.UTF-8 доступна."
+else
+  echo "Локаль ru_RU.UTF-8 пока недоступна."
+fi
+
+SET_RUSSIAN_LOCALE=0
+if [[ -t 0 ]]; then
+  read -r -p "Сделать ru_RU.UTF-8 системной локалью? [д/Н]: " locale_choice || locale_choice=""
+  case "$locale_choice" in
+    д|Д|да|Да|ДА|y|Y|yes|YES) SET_RUSSIAN_LOCALE=1 ;;
+  esac
 fi
 
 ###################################################################
@@ -121,6 +144,9 @@ REPO_URL="https://github.com/Bx-Project-Hub/DebianBitrixVM.git"
 # Передаются из внешнего скрипта
 DB_ENGINE="${DB_ENGINE:-mysql}"
 LOCAL_SOURCE="${LOCAL_SOURCE:-}"
+SET_RUSSIAN_LOCALE="${SET_RUSSIAN_LOCALE:-0}"
+
+. /etc/os-release
 
 DB_NAME="sitemanager"
 DB_USER="bitrix0"
@@ -137,14 +163,33 @@ apt upgrade -y
 # composer ставится в custom_bitrix_setup.sh после PHP нужной версии.
 apt install -y perl wget curl ansible python3-apt python3-cryptography git ssl-cert cron locales locales-all poppler-utils catdoc libreoffice-nogui imagemagick debconf-utils lsb-release ca-certificates apt-transport-https gnupg2 unzip rsync nftables pwgen make build-essential certbot python3-certbot-dns-cloudflare sudo zip p7zip-full jq msmtp
 
-# Set locales
-locale-gen ru_RU.UTF-8
-bash -c 'echo "LANG=ru_RU.UTF-8" > /etc/default/locale'
-bash -c 'echo "LC_ALL=ru_RU.UTF-8" >> /etc/default/locale'
-bash -c 'echo "LC_ALL=\"ru_RU.UTF-8\"" >> /etc/environment'
+if [[ "$SET_RUSSIAN_LOCALE" == 1 ]]; then
+  # locales-all обычно уже предоставляет ru_RU.UTF-8 после установки пакетов.
+  ru_charmap="$(LC_ALL=ru_RU.UTF-8 locale charmap 2>&1)" || ru_charmap=""
+  if [[ "$ru_charmap" != "UTF-8" ]]; then
+    localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+    ru_charmap="$(LC_ALL=ru_RU.UTF-8 locale charmap 2>&1)" || ru_charmap=""
+  fi
+  if [[ "$ru_charmap" != "UTF-8" ]]; then
+    echo "Ошибка: локаль ru_RU.UTF-8 недоступна после генерации." >&2
+    exit 1
+  fi
 
-source /etc/default/locale
-export LC_ALL="ru_RU.UTF-8"
+  # update-locale использует разные системные файлы в Debian 12 и Debian 13.
+  locale_file=/etc/default/locale
+  if [[ "$VERSION_ID" == 13 ]]; then
+    locale_file=/etc/locale.conf
+  fi
+  if [[ -f "$locale_file" ]]; then
+    locale_backup="$(mktemp /root/.debianbitrixvm-locale.XXXXXX)"
+    cp -- "$locale_file" "$locale_backup"
+    cmp -s -- "$locale_file" "$locale_backup"
+    echo "Резервная копия настроек локали: $locale_backup"
+  fi
+  update-locale --locale-file "$locale_file" LANG=ru_RU.UTF-8 LC_ALL
+  export LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8
+  echo "Системная локаль установлена: ru_RU.UTF-8."
+fi
 
 # Доставляем на сервер скрипты установки, меню и вендорные файлы ДО запуска
 # custom_bitrix_setup.sh: тогда установка берёт push-server, конфиги PHP,
@@ -357,6 +402,7 @@ echo -e "\n";
 
 END
 
-BRANCH="$BRANCH" DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" bash "$installer_script"
+BRANCH="$BRANCH" DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" \
+  SET_RUSSIAN_LOCALE="$SET_RUSSIAN_LOCALE" bash "$installer_script"
 
 rm /root/run.sh

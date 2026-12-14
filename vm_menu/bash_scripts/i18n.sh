@@ -367,6 +367,19 @@ declare -A MSG_RU=(
     [server.enter_yn]="Введите Y или N."
 
     # Панель состояния
+    [status.system]="Система"
+    [status.system_running]="Работает"
+    [status.system_degraded]="Есть сбои в службах"
+    [status.system_maintenance]="Режим обслуживания"
+    [status.system_starting]="Запускается"
+    [status.system_stopping]="Останавливается"
+    [status.system_offline]="systemd недоступен"
+    [status.system_unknown]="Состояние неизвестно"
+    [status.device]="Накопитель"
+    [status.device_unknown]="Устройство не определено"
+    [status.transport_unknown]="интерфейс неизвестен"
+    [env.addon_services]="Службы дополнений:"
+    [status.system_initializing]="Запускается"
     [status.title]=" Состояние сервера "
     [status.load]="Загрузка"
     [status.mem]="Память"
@@ -381,7 +394,6 @@ declare -A MSG_RU=(
     [env.no_ssl]="без SSL"
     [env.and_more]="… и ещё %s"
     [env.no_sites]="сайтов нет"
-    [env.addons]="Дополнения %s"
     [env.addons_none]="Дополнения не установлены"
     [env.netdata_stats]="Статистика Netdata: %s — нагрузка CPU, память, диск, сеть в реальном времени"
     [env.default]="default"
@@ -697,6 +709,19 @@ declare -A MSG_EN=(
     [server.confirm_poweroff]="Do you really want to SHUT DOWN the server? (Y/N): "
     [server.enter_yn]="Please enter Y or N."
 
+    [status.system]="System"
+    [status.system_running]="Running"
+    [status.system_degraded]="Units have failed"
+    [status.system_maintenance]="Maintenance mode"
+    [status.system_starting]="Starting"
+    [status.system_stopping]="Stopping"
+    [status.system_offline]="systemd unavailable"
+    [status.system_unknown]="Status unknown"
+    [status.device]="Device"
+    [status.device_unknown]="Device unavailable"
+    [status.transport_unknown]="interface unknown"
+    [env.addon_services]="Add-on services:"
+    [status.system_initializing]="Starting"
     [status.title]=" Server status "
     [status.load]="Load"
     [status.mem]="Memory"
@@ -710,7 +735,6 @@ declare -A MSG_EN=(
     [env.no_ssl]="no SSL"
     [env.and_more]="… and %s more"
     [env.no_sites]="no sites"
-    [env.addons]="Add-ons %s"
     [env.addons_none]="No add-ons installed"
     [env.netdata_stats]="Netdata dashboard: %s — live CPU, memory, disk and network metrics"
     [env.default]="default"
@@ -783,7 +807,8 @@ function i18n_help_text() {
    Панель «Установлено» подсказывает, что уже развёрнуто на сервере:
    сайты (тип full/link, пометка default), срок действия сертификата
    Let's Encrypt, версию и состояние push&pull и установленные дополнения
-   (Sphinx, Netdata, RabbitMQ). Сертификаты подсвечиваются по остатку дней:
+   (Sphinx, Netdata, RabbitMQ, конвертер, PostgreSQL, memcached) и их состояние.
+   Сертификаты подсвечиваются по остатку дней:
    меньше 14 — красный, меньше 30 — жёлтый.
 
    Настройки в /root/vm_menu/bash_scripts/config.sh:
@@ -864,7 +889,8 @@ HELP
 
    The "Installed" panel shows what is already deployed on the server: sites
    (full/link type, default mark), Let's Encrypt certificate expiry, push&pull
-   version and state, and installed add-ons (Sphinx, Netdata, RabbitMQ).
+   version and state, and installed add-ons with their service states (Sphinx,
+   Netdata, RabbitMQ, the conversion server, PostgreSQL, memcached).
    Certificates are highlighted by days left: less than 14 — red, less than 30 —
    yellow.
 

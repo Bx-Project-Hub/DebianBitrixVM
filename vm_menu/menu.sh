@@ -6,15 +6,11 @@ dir_helpers="$dir/helpers"
 # иначе сделала бы любой сервер «английским» или «русским» без учёта настроек.
 export BS_LOCALE_ORIGINAL="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
 
-# Меню должно работать в UTF-8 (русский интерфейс).
-# Ansible иначе падает с "locale encoding is not UTF-8".
-case "${LC_ALL:-${LANG:-}}" in
-  *UTF-8*|*utf8*|*utf-8*) ;;
-  *)
-    export LC_ALL="C.UTF-8"
-    export LANG="C.UTF-8"
-    ;;
-esac
+# Ansible нужен UTF-8. Проверяем локаль, включая настройки клиента SSH.
+menu_charmap="$(locale charmap 2>&1)" || menu_charmap=""
+if [[ "$menu_charmap" != "UTF-8" ]]; then
+  export LC_ALL=C.UTF-8
+fi
 
 # clear(1) без TERM ругается — подставляем безопасное значение
 # (актуально при запуске из минимального окружения, cron, CI).
