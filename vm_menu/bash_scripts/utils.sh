@@ -334,16 +334,22 @@ function get_disk_usage_root() {
 
 # Устройства под корневой ФС, включая физические диски под LVM и RAID.
 function get_root_disks() {
-    local source disks name type size transport
+    local source disks name type size transport subsystems
     source="$(findmnt --noheadings --nofsroot --output SOURCE --target / 2>/dev/null)" || return 1
     [[ "$source" == /dev/* ]] || return 1
-    disks="$(lsblk --inverse --raw --noheadings --output KNAME,TYPE,SIZE,TRAN -- "$source" 2>/dev/null)" || return 1
+    disks="$(lsblk --inverse --raw --noheadings --output KNAME,TYPE,SIZE,SUBSYSTEMS,TRAN -- "$source" 2>/dev/null)" || return 1
 
     local -A seen=()
-    while read -r name type size transport; do
+    while read -r name type size subsystems transport; do
         [[ "$type" == disk && -z "${seen[$name]:-}" ]] || continue
         seen[$name]=1
+        case ":$subsystems:" in
+            *:scsi:virtio:*) transport=virtio-scsi ;;
+            *:virtio:*) transport=virtio ;;
+        esac
         case "$transport" in
+            virtio-scsi) transport='VirtIO SCSI' ;;
+            virtio) transport=VirtIO ;;
             nvme) transport=NVMe ;;
             '') case "$name" in
                     nvme[0-9]*n[0-9]*) transport=NVMe ;;
@@ -573,7 +579,7 @@ function get_installed_addon_units() {
     local units
     units="$(systemctl list-unit-files --type=service --no-legend --no-pager \
         sphinxsearch.service netdata.service rabbitmq-server.service transformer.service \
-        postgresql.service memcached.service 2>/dev/null)" || return 1
+        postgresql.service memcached.service 'php*-fpm.service' 2>/dev/null)" || return 1
     awk '$1 ~ /[.]service$/ { sub(/[.]service$/, "", $1); print $1 }' <<< "$units"
 }
 
@@ -759,7 +765,7 @@ function get_service_state() {
     local service="$1"
     local state
 
-    state="$(systemctl is-active "$service" 2>/dev/null)"
+    state="$(systemctl is-active "$service" 2>/dev/null)" || true
     if [[ -z "$state" || "$state" == "unknown" ]]; then
         state="not-found"
     fi
@@ -780,6 +786,29 @@ function service_badge() {
     esac
 
     printf '%s%s%s=%s%s%s' "$C_GREY" "$name" "$C_RESET" "$color" "$state" "$C_RESET"
+}
+
+# У разных пакетов СУБД отличаются имена unit-файлов.
+function get_database_service_name() {
+    local unit load_state
+    for unit in "$BS_MYSQL_SERVICE_NAME" mysql mysqld mariadb; do
+        load_state="$(systemctl show --property=LoadState --value "$unit.service" 2>/dev/null)" || continue
+        case "$load_state" in
+            loaded|masked|error|bad-setting) printf '%s' "$unit"; return 0 ;;
+        esac
+    done
+    printf '%s' "$BS_MYSQL_SERVICE_NAME"
+}
+
+function render_core_services() {
+    panel_top "$(t status.services_title)"
+    local service state
+    for service in "$BS_SERVICE_NGINX_NAME" "$BS_SERVICE_APACHE_NAME" "$(get_database_service_name)" \
+        "$BS_REDIS_SERVICE_NAME" "$BS_PUSH_SERVER_SERVICE_NAME" cron nftables ssh certbot.timer; do
+        state="$(get_service_state "$service")"
+        status_panel_row "$service=$state" "$(service_badge "$service" "$state")"
+    done
+    panel_bottom
 }
 
 # Версия MySQL-сервера (с указанием Percona, если используется Percona Server)

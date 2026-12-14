@@ -283,17 +283,6 @@ bash "$tmp" "$@"
 LAUNCHER
 chmod 0755 /usr/local/bin/update_menu
 
-# Добавляем запуск меню в .profile, если работаем по SSH
-if ! grep -qF "$FULL_PATH_MENU_FILE" /root/.profile; then
-  cat << INSTALL_MENU >> /root/.profile
-
-if [ -n "\$SSH_CONNECTION" ]; then
-  $FULL_PATH_MENU_FILE
-fi
-
-INSTALL_MENU
-fi
-
 # Включаем нужные модули Apache
 a2enmod remoteip
 a2enmod rewrite
@@ -327,6 +316,7 @@ a2dismod --force negotiation filter
 
 # Ссылка на меню:
 ln -sfn "$FULL_PATH_MENU_FILE" "$DEST_DIR_MENU/menu.sh"
+bash "$DEST_DIR_MENU/$DIR_NAME_MENU/bash_scripts/ssh_autostart.sh"
 
 DOCUMENT_ROOT="${BS_PATH_SITES}/bx-site"
 

@@ -124,23 +124,14 @@ if ! mv -f "$NEW_DIR" "$DEST_DIR_MENU/$DIR_NAME_MENU"; then
     fail "не удалось заменить меню"
 fi
 
-# --- 6. Автозапуск по SSH и символическая ссылка ----------------------------
-if ! grep -qF "$FULL_PATH_MENU_FILE" /root/.profile; then
-  if ! cat << INSTALL_MENU >> /root/.profile
-
-if [ -n "\$SSH_CONNECTION" ]; then
-  $FULL_PATH_MENU_FILE
-fi
-
-INSTALL_MENU
-  then
-    echo "Меню обновлено, но не удалось настроить автозапуск в /root/.profile." >&2
-    exit 1
-  fi
-fi
-
+# --- 6. Символическая ссылка и автозапуск в интерактивном SSH-сеансе --------
 if ! ln -sfn "$FULL_PATH_MENU_FILE" "$DEST_DIR_MENU/menu.sh"; then
     echo "Меню обновлено, но не удалось создать ссылку $DEST_DIR_MENU/menu.sh." >&2
+    exit 1
+fi
+
+if ! bash "$DEST_DIR_MENU/$DIR_NAME_MENU/bash_scripts/ssh_autostart.sh"; then
+    echo "Меню обновлено, но не удалось настроить автозапуск по SSH." >&2
     exit 1
 fi
 

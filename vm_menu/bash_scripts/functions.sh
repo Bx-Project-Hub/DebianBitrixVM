@@ -66,8 +66,8 @@ main_menu(){
       echo -e "   ${C_GREY}${netdata_hint}${C_RESET}"
     fi
     echo ""
-    echo -e "   ${C_GREY}$(t menu.services)${C_RESET} $(service_badge "$BS_SERVICE_NGINX_NAME")  $(service_badge "$BS_SERVICE_APACHE_NAME")  $(service_badge "$BS_MYSQL_SERVICE_NAME")"
-    echo -e "             $(service_badge "$BS_REDIS_SERVICE_NAME")  $(service_badge "$BS_PUSH_SERVER_SERVICE_NAME")\n"
+    render_core_services
+    echo ""
     echo -e "${msg_new_version_menu}"
 
     echo -e "   ${C_BOLD}${C_BLUE}$(t menu.section_sites)${C_RESET}"
