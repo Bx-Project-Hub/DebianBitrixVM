@@ -362,6 +362,31 @@ function get_root_disks() {
     done <<< "$disks"
 }
 
+# dd выводит объём и длительность. Пересчитываем в десятичные МБ/с.
+function get_disk_benchmark_rate() {
+    local stats
+    stats="$(LC_ALL=C timeout --kill-after=3s 30s dd bs=1M count=128 "$@" 2>&1)" || return 1
+    LC_ALL=C awk -F ', ' '
+        /^[0-9]+ bytes / && $1 + 0 == 134217728 && $(NF-1) + 0 > 0 {
+            printf "%.1f", 134.217728 / ($(NF-1) + 0)
+            found=1
+        }
+        END {if (!found) exit 1}
+    ' <<< "$stats"
+}
+
+# Подобие по скорости чтения, когда sysfs не раскрывает физический интерфейс.
+function get_disk_performance_profile() {
+    local whole_mbps="${1%%.*}"
+    if (( whole_mbps > 1200 )); then
+        t diskbench.profile_fast
+    elif (( whole_mbps > 600 )); then
+        t diskbench.profile_middle
+    else
+        t diskbench.profile_slow
+    fi
+}
+
 # Аптайм: "3 ч 28 мин"
 function get_uptime_short() {
     local s d h m
@@ -428,9 +453,78 @@ function status_panel_row() {
     local plain="$1" colored="${2:-$1}"
     local width="${BS_STATUS_PANEL_WIDTH:-52}"
     local inner=$(( width - 2 ))
+    if (( ${#plain} > inner )); then
+        plain="${plain:0:inner-1}…"
+        colored="$plain"
+    fi
     local pad=$(( inner - ${#plain} ))
     (( pad < 0 )) && pad=0
     printf '   %s│%s %s%*s %s│%s\n' "$C_DIM" "$C_RESET" "$colored" "$pad" "" "$C_DIM" "$C_RESET"
+}
+
+# Строка карточки в общей сетке. Короткие карточки дополняются пустыми строками
+# перед нижней рамкой, чтобы границы соседних карточек совпадали.
+function dashboard_panel_line() {
+    local -n lines="$1"
+    local row="$2" height="$3"
+    local line
+    if (( row == height - 1 )); then
+        line="${lines[${#lines[@]}-1]}"
+    elif (( row < ${#lines[@]} - 1 )); then
+        line="${lines[row]}"
+    else
+        line="$(status_panel_row "")"
+    fi
+    printf '%s' "${line:3}"
+}
+
+function render_dashboard() {
+    local -a panels=() slots=(left middle right)
+    local -a left=() middle=() right=()
+    if [[ "${BS_STATUS_PANEL:-true}" == true && -n "${STATUS_PANEL_READY:-}" ]]; then
+        panels+=(render_status_panel)
+    fi
+    if [[ "${BS_STATUS_PANEL_SITES:-true}" == true && -n "${ENV_PANEL_READY:-}" ]]; then
+        panels+=(render_environment_panel)
+    fi
+    panels+=(render_core_services)
+
+    local terminal_width="${COLUMNS:-80}" tty_size
+    if [[ -t 1 ]] && tty_size="$(stty size 2>/dev/null)"; then
+        terminal_width="${tty_size##* }"
+    fi
+    [[ "$terminal_width" =~ ^[1-9][0-9]{0,3}$ ]] || terminal_width=80
+
+    local preferred="${BS_STATUS_PANEL_WIDTH:-52}"
+    [[ "$preferred" =~ ^[1-9][0-9]{1,2}$ ]] && (( preferred >= 32 )) || preferred=52
+    local columns=${#panels[@]}
+    while (( columns > 1 && columns * (preferred + 5) > terminal_width )); do
+        columns=$(( columns - 1 ))
+    done
+
+    local BS_STATUS_PANEL_WIDTH=$(( terminal_width / columns - 5 ))
+    (( BS_STATUS_PANEL_WIDTH <= preferred + 12 )) || BS_STATUS_PANEL_WIDTH=$(( preferred + 12 ))
+    (( BS_STATUS_PANEL_WIDTH >= 12 )) || BS_STATUS_PANEL_WIDTH=12
+
+    local offset count i row height
+    for (( offset=0; offset<${#panels[@]}; offset+=columns )); do
+        count=$(( ${#panels[@]} - offset ))
+        (( count <= columns )) || count="$columns"
+        for (( i=0; i<count; i++ )); do
+            mapfile -t "${slots[i]}" < <("${panels[offset+i]}")
+        done
+        height=${#left[@]}
+        if (( count >= 2 && ${#middle[@]} > height )); then height=${#middle[@]}; fi
+        if (( count == 3 && ${#right[@]} > height )); then height=${#right[@]}; fi
+        for (( row=0; row<height; row++ )); do
+            for (( i=0; i<count; i++ )); do
+                printf '   '
+                dashboard_panel_line "${slots[i]}" "$row" "$height"
+            done
+            printf '\n'
+        done
+        printf '\n'
+    done
 }
 
 # Панель состояния сервера. Данные собираются в do_load_menu (collect_status_panel).
@@ -694,8 +788,14 @@ function render_environment_panel() {
             ssl_colored="${C_GREY}$(t env.no_ssl)${C_RESET}"
         fi
 
-        status_panel_row "  ${domain_padded} ${type_plain}   ${ssl_plain}" \
-            "  ${C_BOLD}${domain_padded}${C_RESET} ${type_colored}   ${ssl_colored}"
+        if (( ${BS_STATUS_PANEL_WIDTH:-52} < 50 )); then
+            status_panel_row "  ${site}" "  ${C_BOLD}${site}${C_RESET}"
+            status_panel_row "    ${type_plain}   ${ssl_plain}" \
+                "    ${type_colored}   ${ssl_colored}"
+        else
+            status_panel_row "  ${domain_padded} ${type_plain}   ${ssl_plain}" \
+                "  ${C_BOLD}${domain_padded}${C_RESET} ${type_colored}   ${ssl_colored}"
+        fi
     done
 
     if (( ${ENV_SITES_REST:-0} > 0 )); then
@@ -802,12 +902,29 @@ function get_database_service_name() {
 
 function render_core_services() {
     panel_top "$(t status.services_title)"
-    local service state
+    local service state plain colored pending="" pending_color=""
+    local cell_width=$(( (${BS_STATUS_PANEL_WIDTH:-52} - 2) / 2 ))
     for service in "$BS_SERVICE_NGINX_NAME" "$BS_SERVICE_APACHE_NAME" "$(get_database_service_name)" \
         "$BS_REDIS_SERVICE_NAME" "$BS_PUSH_SERVER_SERVICE_NAME" cron nftables ssh certbot.timer; do
         state="$(get_service_state "$service")"
-        status_panel_row "$service=$state" "$(service_badge "$service" "$state")"
+        plain="$service=$state"
+        colored="$(service_badge "$service" "$state")"
+        if [[ -n "$pending" ]]; then
+            if (( ${#pending} < cell_width && ${#plain} <= cell_width )); then
+                local gap=$(( cell_width - ${#pending} ))
+                status_panel_row "$(pad_right "$pending" "$cell_width")$plain" \
+                    "$pending_color$(printf '%*s' "$gap" '')$colored"
+                pending=""
+                continue
+            fi
+            status_panel_row "$pending" "$pending_color"
+        fi
+        pending="$plain"
+        pending_color="$colored"
     done
+    if [[ -n "$pending" ]]; then
+        status_panel_row "$pending" "$pending_color"
+    fi
     panel_bottom
 }
 

@@ -381,6 +381,21 @@ declare -A MSG_RU=(
     [env.addon_services]="Службы дополнений:"
     [status.system_initializing]="Запускается"
     [status.services_title]=" Службы BitrixVM "
+    [menu.item_disk_benchmark]="Замерить скорость диска /"
+    [diskbench.title]="Последовательный замер корневой ФС"
+    [diskbench.space]="Нужно 256 МиБ свободно на / и 160 МиБ в /dev/shm."
+    [diskbench.tmpfs]="Для подготовки случайных данных нужен tmpfs в /dev/shm."
+    [diskbench.confirm]="Записать и прочитать временный файл 128 МиБ на /?"
+    [diskbench.prepare_failed]="Не удалось подготовить временные файлы для замера."
+    [diskbench.write]="Запись: %s МБ/с"
+    [diskbench.read]="Чтение: %s МБ/с"
+    [diskbench.write_failed]="Замер записи не удался: проверьте поддержку прямого ввода-вывода и состояние ФС."
+    [diskbench.read_failed]="Замер чтения не удался: проверьте поддержку прямого ввода-вывода и состояние ФС."
+    [diskbench.multiple]="Под / несколько устройств: скорость относится к их общей файловой системе."
+    [diskbench.visible]="Интерфейс определён по данным Linux и показан выше."
+    [diskbench.profile_fast]="По скорости ближе к NVMe, быстрому SAS или массиву. Уверенность низкая: ВМ и кэш влияют на результат."
+    [diskbench.profile_middle]="Скорость выше предела одиночного SATA. Возможны SAS, NVMe или массив. Уверенность низкая."
+    [diskbench.profile_slow]="Скорость совместима с SATA или SAS; ограниченный NVMe тоже возможен. Однозначной оценки нет."
     [status.title]=" Состояние сервера "
     [status.load]="Загрузка"
     [status.mem]="Память"
@@ -724,6 +739,21 @@ declare -A MSG_EN=(
     [env.addon_services]="Add-on services:"
     [status.system_initializing]="Starting"
     [status.services_title]=" BitrixVM services "
+    [menu.item_disk_benchmark]="Measure root disk speed"
+    [diskbench.title]="Sequential root filesystem benchmark"
+    [diskbench.space]="Requires 256 MiB free on / and 160 MiB in /dev/shm."
+    [diskbench.tmpfs]="Preparing random data requires tmpfs at /dev/shm."
+    [diskbench.confirm]="Write and read a temporary 128 MiB file on /?"
+    [diskbench.prepare_failed]="Could not prepare the temporary benchmark files."
+    [diskbench.write]="Write: %s MB/s"
+    [diskbench.read]="Read: %s MB/s"
+    [diskbench.write_failed]="Write benchmark failed. Check direct I/O support and filesystem state."
+    [diskbench.read_failed]="Read benchmark failed. Check direct I/O support and filesystem state."
+    [diskbench.multiple]="Several devices back /. This is their combined filesystem throughput."
+    [diskbench.visible]="Linux identified the interface shown above."
+    [diskbench.profile_fast]="Throughput resembles NVMe, fast SAS or an array. Low confidence: virtualization and caching affect results."
+    [diskbench.profile_middle]="Throughput exceeds a single SATA link. SAS, NVMe or an array are possible. Confidence is low."
+    [diskbench.profile_slow]="Throughput fits SATA or SAS; a limited NVMe device is also possible. No single type can be inferred."
     [status.title]=" Server status "
     [status.load]="Load"
     [status.mem]="Memory"
@@ -793,6 +823,7 @@ function i18n_help_text() {
    R) Перезагрузка. P) Выключение. U) Обновление меню.
    C) Автообновление меню по crontab (раз в сутки): включить или выключить.
    N) Имя хоста сервера (hostnamectl + /etc/hosts).
+   D) Замер последовательной скорости чтения и записи на корневой ФС.
 
    ЯЗЫК ИНТЕРФЕЙСА
    Язык выбирается по локали системы: русская локаль (ru_RU.UTF-8) — русский
@@ -876,6 +907,7 @@ HELP
    R) Reboot. P) Shut down. U) Menu update.
    C) Enable or disable daily menu updates via crontab.
    N) Server hostname (hostnamectl and /etc/hosts).
+   D) Measure sequential read and write throughput on the root filesystem.
 
    INTERFACE LANGUAGE
    The language follows the system locale: a Russian locale (ru_RU.UTF-8) gives the

@@ -57,18 +57,16 @@ main_menu(){
     if [ "$BS_SHOW_IP_CURRENT_SERVER_IN_MENU" = true ]; then
       echo -e "   ${C_GREY}${CURRENT_SERVER_IP}${C_RESET}"
     fi
-    render_status_panel
     echo ""
-    render_environment_panel
+    render_dashboard
     local netdata_hint
     netdata_hint="$(netdata_stats_hint)"
     if [ -n "$netdata_hint" ]; then
       echo -e "   ${C_GREY}${netdata_hint}${C_RESET}"
     fi
-    echo ""
-    render_core_services
-    echo ""
-    echo -e "${msg_new_version_menu}"
+    if [[ -n "$msg_new_version_menu" ]]; then
+      echo -e "${msg_new_version_menu}"
+    fi
 
     echo -e "   ${C_BOLD}${C_BLUE}$(t menu.section_sites)${C_RESET}"
     echo -e "     ${C_YELLOW}1)${C_RESET} $(t menu.item_sites) ${C_GREY}$(t menu.item_sites_hint)${C_RESET}"
@@ -101,6 +99,7 @@ main_menu(){
       echo -e "     ${C_YELLOW}C)${C_RESET} $(t menu.item_autoupd_on)"
     fi
     echo -e "     ${C_YELLOW}N)${C_RESET} $(t menu.item_hostname "${SERVER_HOSTNAME:-?}")"
+    echo -e "     ${C_YELLOW}D)${C_RESET} $(t menu.item_disk_benchmark)"
 
     echo ""
     echo -e "     ${C_YELLOW}H)${C_RESET} $(t menu.item_help)"
@@ -129,6 +128,7 @@ main_menu(){
      "U"|"u"|"update_menu") update_menu ;;
      "C"|"c"|"autoupdate") action_toggle_menu_autoupdate ;;
      "N"|"n"|"hostname") server_hostname ;;
+     "D"|"d") disk_benchmark; press_any_key_to_return_menu ;;
      "H"|"h"|"?") show_help ;;
      "DELETE_SITE") delete_site ;;
      0|z|q) exit ;;
@@ -1078,6 +1078,60 @@ function update_server() {
     fi
     action_update_server
 }
+
+# Подоболочка ограничивает действие trap текущим замером.
+function disk_benchmark() (
+    local disks free_root free_ram ram_dir="" test_dir="" write_rate read_rate
+    disks="$(get_root_disks)" || disks=""
+    printf '\n   %s\n' "$(t diskbench.title)"
+    printf '   %s\n' "${disks:-$(t status.device_unknown)}"
+
+    free_root="$(LC_ALL=C df -Pk / | awk 'NR==2 {print $4}')"
+    free_ram="$(LC_ALL=C df -Pk /dev/shm | awk 'NR==2 {print $4}')"
+    if [[ ! "$free_root" =~ ^[0-9]+$ || ! "$free_ram" =~ ^[0-9]+$ ]] ||
+        (( free_root < 262144 || free_ram < 163840 )); then
+        printf '   %s\n' "$(t diskbench.space)"
+        return 1
+    fi
+    if [[ "$(findmnt -n -o FSTYPE --target /dev/shm 2>/dev/null)" != tmpfs ]]; then
+        printf '   %s\n' "$(t diskbench.tmpfs)"
+        return 1
+    fi
+    if ! confirm_action "$(t diskbench.confirm)"; then
+        printf '   %s\n' "$(t common.cancelled)"
+        return 0
+    fi
+
+    trap '[[ -z "$ram_dir" ]] || rm -rf -- "$ram_dir"
+          [[ -z "$test_dir" ]] || rm -rf -- "$test_dir"' EXIT
+    trap 'exit 1' HUP INT TERM
+    if ! ram_dir="$(mktemp -d /dev/shm/.bitrixvm-disk.XXXXXX)" ||
+        ! test_dir="$(mktemp -d /.bitrixvm-disk.XXXXXX)" ||
+        ! timeout --kill-after=3s 30s dd if=/dev/urandom of="$ram_dir/input" bs=1M count=128 status=none; then
+        printf '   %s\n' "$(t diskbench.prepare_failed)"
+        return 1
+    fi
+
+    if write_rate="$(get_disk_benchmark_rate if="$ram_dir/input" of="$test_dir/sample" oflag=direct conv=fdatasync)"; then
+        printf '   %s\n' "$(t diskbench.write "$write_rate")"
+    else
+        printf '   %s\n' "$(t diskbench.write_failed)"
+        return 1
+    fi
+    if read_rate="$(get_disk_benchmark_rate if="$test_dir/sample" of=/dev/null iflag=direct)"; then
+        printf '   %s\n' "$(t diskbench.read "$read_rate")"
+    else
+        printf '   %s\n' "$(t diskbench.read_failed)"
+        return 1
+    fi
+
+    case "$disks" in
+        *$'\n'*) printf '   %s\n' "$(t diskbench.multiple)" ;;
+        *' · NVMe'|*' · SATA'|*' · SAS'|*' · ATA')
+            printf '   %s\n' "$(t diskbench.visible)" ;;
+        *) printf '   %s\n' "$(get_disk_performance_profile "$read_rate")" ;;
+    esac
+)
 
 function update_menu() {
     clear
