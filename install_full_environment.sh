@@ -47,6 +47,7 @@ fi
 # Выбор СУБД: Oracle MySQL или Percona Server
 ###################################################################
 DB_ENGINE="${DB_ENGINE:-}"
+BRANCH="${BRANCH:-master}"
 
 if [[ -z "$DB_ENGINE" ]]; then
   if [[ -t 0 ]]; then
@@ -111,7 +112,7 @@ generate_password() {
 
 export -f generate_password
 
-BRANCH="master"
+BRANCH="${BRANCH:-master}"
 REPO_URL="https://github.com/Bx-Project-Hub/DebianBitrixVM.git"
 
 # Передаются из внешнего скрипта
@@ -128,7 +129,10 @@ FULL_PATH_MENU_FILE="$DEST_DIR_MENU/$DIR_NAME_MENU/menu.sh"
 
 apt update -y
 apt upgrade -y
-apt install -y perl wget curl ansible python3-apt python3-cryptography git ssl-cert cron locales locales-all poppler-utils catdoc libreoffice-nogui imagemagick debconf-utils lsb-release ca-certificates apt-transport-https gnupg2 unzip rsync nftables pwgen make build-essential certbot python3-certbot-dns-cloudflare sudo zip p7zip-full composer jq msmtp
+# composer здесь НЕ ставим: до подключения репозитория sury он тянет php-cli из main
+# (php8.4), а после — метапакет php-cli → самую новую ветку PHP (php8.6).
+# composer ставится в custom_bitrix_setup.sh после PHP нужной версии.
+apt install -y perl wget curl ansible python3-apt python3-cryptography git ssl-cert cron locales locales-all poppler-utils catdoc libreoffice-nogui imagemagick debconf-utils lsb-release ca-certificates apt-transport-https gnupg2 unzip rsync nftables pwgen make build-essential certbot python3-certbot-dns-cloudflare sudo zip p7zip-full jq msmtp
 
 # Set locales
 locale-gen ru_RU.UTF-8
@@ -367,7 +371,7 @@ echo -e "\n";
 
 END
 
-DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" bash /root/temp_install_full_environment.sh
+BRANCH="$BRANCH" DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" bash /root/temp_install_full_environment.sh
 
 rm /root/temp_install_full_environment.sh
 rm /root/run.sh

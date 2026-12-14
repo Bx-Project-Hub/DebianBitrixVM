@@ -665,15 +665,26 @@ installPkg(){
         "php${PHP_VERSION}-mysql" "php${PHP_VERSION}-opcache" "php${PHP_VERSION}-zip" \
         "php${PHP_VERSION}-pspell" "php${PHP_VERSION}-xml" "php${PHP_VERSION}-apcu" \
         "php${PHP_VERSION}-curl" "php${PHP_VERSION}-mcrypt" "php${PHP_VERSION}-memcache" \
-        "php${PHP_VERSION}-dev" "php${PHP_VERSION}-maxminddb" "php${PHP_VERSION}-imagick" \
+        "php${PHP_VERSION}-maxminddb" "php${PHP_VERSION}-imagick" \
         "php${PHP_VERSION}-http" \
         "php${PHP_VERSION}-redis" "php${PHP_VERSION}-igbinary" \
         "php${PHP_VERSION}-intl" "php${PHP_VERSION}-soap" "php${PHP_VERSION}-bcmath" \
         "php${PHP_VERSION}-imap" "php${PHP_VERSION}-ssh2" \
         apache2 nginx nodejs npm redis exim4 exim4-config \
         libnginx-mod-http-brotli-filter libnginx-mod-http-brotli-static \
-        zip p7zip-full composer jq msmtp \
+        zip p7zip-full jq msmtp \
         sudo
+
+    # php-dev ставим отдельно БЕЗ Recommends: иначе apt тянет pkg-php-tools →
+    # php-pear → метапакеты php-cli/php-xml → на sury это целая лишняя ветка PHP
+    # (php8.6), и в системе оказывается три PHP (8.3, 8.4, 8.6).
+    apt-get install -y --no-install-recommends "php${PHP_VERSION}-dev"
+
+    # composer — тоже отдельно и без Recommends: его зависимости уже закрыты
+    # установленными php8.3-* (php-cli — виртуальный пакет, его предоставляет
+    # php8.3-cli; php-common уже стоит как зависимость php8.3-common).
+    # Иначе apt берёт настоящие метапакеты sury (самая новая ветка PHP 8.6).
+    apt-get install -y --no-install-recommends composer
 }
 
 ###################################################################
