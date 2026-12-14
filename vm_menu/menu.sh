@@ -1,5 +1,14 @@
 #!/bin/bash
 dir="$(dirname "$(readlink -f "$0")")"
+# Если оболочка осталась в каталоге, перемещённом при обновлении,
+# относительный запуск должен открыть установленную версию.
+case "$dir" in
+  /root/backup_vm_menu/*/vm_menu)
+    if [[ -x /root/vm_menu/menu.sh && ! "$dir/menu.sh" -ef /root/vm_menu/menu.sh ]]; then
+      exec /root/vm_menu/menu.sh "$@"
+    fi
+    ;;
+esac
 dir_helpers="$dir/helpers"
 
 # Исходная локаль нужна для выбора языка интерфейса: подмена на C.UTF-8 ниже
