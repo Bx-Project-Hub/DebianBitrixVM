@@ -77,7 +77,8 @@ esac
 # а не скачиваем vm_menu и custom_bitrix_setup.sh с GitHub.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_SOURCE=""
-if [[ -f "$SCRIPT_DIR/vm_menu/bash_scripts/config.sh" ]]; then
+if [[ -f "$SCRIPT_DIR/vm_menu/bash_scripts/config.sh" &&
+      -f "$SCRIPT_DIR/repositories/bitrix-gt/custom_bitrix_setup.sh" ]]; then
   LOCAL_SOURCE="$SCRIPT_DIR"
 fi
 
@@ -88,7 +89,9 @@ else
   echo "Источник установки: GitHub ($BRANCH)"
 fi
 
-cat > /root/temp_install_full_environment.sh <<\END
+installer_script="$(mktemp /root/.debianbitrixvm-install.XXXXXX)"
+trap 'rm -f "$installer_script"' EXIT
+cat > "$installer_script" <<\END
 #!/usr/bin/env bash
 set +x
 set -euo pipefail
@@ -149,45 +152,28 @@ export LC_ALL="ru_RU.UTF-8"
 # а не с чужих сайтов.
 VENDOR_DIR_MENU="$DEST_DIR_MENU/$DIR_NAME_MENU/vendor"
 
-if [[ -n "$LOCAL_SOURCE" && -d "$LOCAL_SOURCE/vm_menu" ]]; then
+if [[ -n "$LOCAL_SOURCE" ]]; then
     echo "Локальный исходник: $LOCAL_SOURCE"
-    rm -rf "$DEST_DIR_MENU/$DIR_NAME_MENU"
-    rsync -a --delete "$LOCAL_SOURCE/vm_menu/" "$DEST_DIR_MENU/$DIR_NAME_MENU/"
-    [[ -d "$LOCAL_SOURCE/vendor" ]] && rsync -a --delete "$LOCAL_SOURCE/vendor/" "$VENDOR_DIR_MENU/"
-    SETUP_SCRIPT="$LOCAL_SOURCE/repositories/bitrix-gt/custom_bitrix_setup.sh"
+    SOURCE_DIR="$LOCAL_SOURCE"
 else
     echo "Клонируем репозиторий проекта: $REPO_URL"
-    rm -rf "$DEST_DIR_MENU/DebianBitrixVM"
-    git clone --branch=$BRANCH --depth 1 --filter=blob:none --sparse $REPO_URL "$DEST_DIR_MENU/DebianBitrixVM"
-    cd "$DEST_DIR_MENU/DebianBitrixVM"
-    git sparse-checkout set "$DIR_NAME_MENU" "vendor" "repositories/bitrix-gt" "tools"
-    rm -rf "$DEST_DIR_MENU/$DIR_NAME_MENU"
-    mv -f "$DIR_NAME_MENU" "$DEST_DIR_MENU"
-    rm -rf "$VENDOR_DIR_MENU"
-    mv -f "vendor" "$VENDOR_DIR_MENU"
-    SETUP_SCRIPT="$DEST_DIR_MENU/DebianBitrixVM/repositories/bitrix-gt/custom_bitrix_setup.sh"
+    clone_dir="$(mktemp -d)"
+    trap 'rm -rf "$clone_dir"' EXIT
+    SOURCE_DIR="$clone_dir/repo"
+    git clone --branch "$BRANCH" --depth 1 --filter=blob:none --sparse "$REPO_URL" "$SOURCE_DIR"
+    git -C "$SOURCE_DIR" sparse-checkout set "$DIR_NAME_MENU" vendor repositories tools
 fi
 
-# Проверяем целостность скриптов, конфигов и плейбуков меню
-if [[ -f "$DEST_DIR_MENU/$DIR_NAME_MENU/CHECKSUMS.sha256" ]]; then
-    echo "Проверка целостности меню (SHA256)..."
-    ( cd "$DEST_DIR_MENU/$DIR_NAME_MENU" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
-        || { echo "Ошибка: контрольные суммы файлов меню не совпадают." >&2; exit 1; }
-fi
+for component in . "$DIR_NAME_MENU" vendor; do
+    echo "Проверка целостности (SHA256): $component"
+    ( cd "$SOURCE_DIR/$component" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
+        || { echo "Ошибка: проверка целостности не пройдена ($component)." >&2; exit 1; }
+done
 
-# Проверяем целостность вендорных пакетов и файлов
-if [[ -f "$VENDOR_DIR_MENU/CHECKSUMS.sha256" ]]; then
-    echo "Проверка вендорных файлов (SHA256)..."
-    ( cd "$VENDOR_DIR_MENU" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
-        || { echo "Ошибка: контрольные суммы вендорных файлов не совпадают." >&2; exit 1; }
-fi
-
-# Проверяем скрипт установки окружения по корневому манифесту репозитория
-if [[ -f "$DEST_DIR_MENU/DebianBitrixVM/CHECKSUMS.sha256" ]]; then
-    echo "Проверка целостности скриптов установки (SHA256)..."
-    ( cd "$DEST_DIR_MENU/DebianBitrixVM" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
-        || { echo "Ошибка: контрольные суммы скриптов установки не совпадают." >&2; exit 1; }
-fi
+SETUP_SCRIPT="$SOURCE_DIR/repositories/bitrix-gt/custom_bitrix_setup.sh"
+mkdir -p "$VENDOR_DIR_MENU"
+rsync -a --delete --exclude=/vendor/ "$SOURCE_DIR/$DIR_NAME_MENU/" "$DEST_DIR_MENU/$DIR_NAME_MENU/"
+rsync -a --delete "$SOURCE_DIR/vendor/" "$VENDOR_DIR_MENU/"
 
 # Запускаем скрипт установки окружения Bitrix (custom_bitrix_setup.sh).
 # Он создаёт и выполняет /root/run.sh, а сгенерированные пароли сохраняет
@@ -199,7 +185,6 @@ else
     exit 1
 fi
 
-rm -rf "$DEST_DIR_MENU/DebianBitrixVM"
 
 if [[ ! -f /root/.bitrix_env ]]; then
     echo "Ошибка: /root/.bitrix_env не создан — установка окружения Bitrix не завершилась." >&2
@@ -248,7 +233,8 @@ trap 'rm -f "$tmp"' EXIT
 if ! curl -fsSL -H "Accept: application/vnd.github.raw" "$API_URL" -o "$tmp" 2>/dev/null; then
   curl -fsSL "$RAW_URL" -o "$tmp" || { echo "Не удалось скачать update_menu.sh" >&2; exit 1; }
 fi
-exec bash "$tmp" "$@"
+[[ -s "$tmp" ]] || exit 1
+bash "$tmp" "$@"
 LAUNCHER
 chmod 0755 /usr/local/bin/update_menu
 
@@ -371,7 +357,6 @@ echo -e "\n";
 
 END
 
-BRANCH="$BRANCH" DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" bash /root/temp_install_full_environment.sh
+BRANCH="$BRANCH" DB_ENGINE="$DB_ENGINE" LOCAL_SOURCE="$LOCAL_SOURCE" bash "$installer_script"
 
-rm /root/temp_install_full_environment.sh
 rm /root/run.sh

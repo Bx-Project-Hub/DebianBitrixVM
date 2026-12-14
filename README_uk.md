@@ -6,7 +6,7 @@
 
 # **Інформація**
 Меню для керування середовищем Bitrix, адаптоване для **Debian 12 / Debian 13**. Основна мета — Debian 13 (trixie): проєкт замінює середовище CentOS 9 на сучасних Debian-машинах.  
-Оточення зібрано за **офіційною документацією 1С-Бітрікс** — курс [«Налаштування оточення для Debian 13»](https://dev.1c-bitrix.ru/learning/course/index.php?COURSE_ID=32) (пакети, Nginx, PHP, Apache, MySQL/MariaDB, PostgreSQL, Redis, push-server) — та за офіційними системними вимогами до продуктів Bitrix. Автоматизація побудована за **стандартною схемою Ansible** (`playbooks/` + `roles/` з `defaults`, `vars`, `tasks`, `meta`), використовуються лише модулі `ansible.builtin`, без зовнішніх колекцій.
+Оточення зібрано за **офіційною документацією 1С-Бітрікс** — курс [«Налаштування оточення для Debian 13»](https://dev.1c-bitrix.ru/learning/course/index.php?COURSE_ID=32) (пакети, Nginx, PHP, Apache, MySQL/MariaDB, PostgreSQL, Redis, push-server) — та за офіційними системними вимогами до продуктів Bitrix. Автоматизація побудована за **стандартною схемою Ansible** (`playbooks/` + `roles/` з `defaults`, `vars`, `tasks`, `meta`).
 
 ---
 

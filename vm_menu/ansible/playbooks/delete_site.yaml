@@ -5,9 +5,10 @@
   become: yes
   gather_facts: no
   tasks:
-    - name: Deliting site dir {{ full_path_site }}
-      command: rm -rf "{{ full_path_site }}"
-      ignore_errors: yes
+    - name: Removing the site directory {{ full_path_site }}
+      ansible.builtin.file:
+        path: "{{ full_path_site }}"
+        state: absent
 
     - block:
 
@@ -18,19 +19,19 @@
 
         # Подключение по unix-сокету: при skip_name_resolve=ON (настройка окружения)
         # подключение к 127.0.0.1 отклоняется, и удаление молча не выполнялось.
-        - name: Deliting data base {{ db_name }}
+        - name: Removing the database {{ db_name }}
           mysql_db:
             name: "{{ db_name }}"
             state: absent
             login_unix_socket: "{{ mysql_socket | default('/var/run/mysqld/mysqld.sock') }}"
 
-        - name: Deliting database user {{ db_user }}
+        - name: Removing the database user {{ db_user }}
           mysql_user:
             name: "{{ db_user }}"
             state: absent
             login_unix_socket: "{{ mysql_socket | default('/var/run/mysqld/mysqld.sock') }}"
 
-        - name: Deliting cron task
+        - name: Removing the cron task
           cron:
             name: Adding cron bitrix agents site {{ site }}
             user: "{{ user_server_sites }}"

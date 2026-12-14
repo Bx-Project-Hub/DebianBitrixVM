@@ -12,8 +12,7 @@
 Окружение собрано по **официальной документации 1С-Битрикс** — курс [«Настройка окружения для Debian 13»](https://dev.1c-bitrix.ru/learning/course/index.php?COURSE_ID=32)
 (пакеты, Nginx, PHP, Apache, MySQL/MariaDB, PostgreSQL, Redis, push-server) — и по официальным
 системным требованиям к продуктам Bitrix. Структура автоматизации следует стандартной схеме
-**Ansible** (`playbooks/` + `roles/` с `defaults`, `vars`, `tasks`, `meta`), используются только
-модули `ansible.builtin`, без внешних коллекций.
+**Ansible** (`playbooks/` + `roles/` с `defaults`, `vars`, `tasks`, `meta`).
 
 ---
 

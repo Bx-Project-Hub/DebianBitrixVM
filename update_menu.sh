@@ -10,10 +10,10 @@
 #   1. клон делается во ВРЕМЕННЫЙ каталог, поэтому обновление не зависит от того,
 #      что уже лежит в /root (раньше clone падал, если /root/DebianBitrixVM существовал,
 #      но скрипт всё равно печатал «Menu updated!»);
-#   2. скачанное меню проверяется (наличие menu.sh и config.sh + синтаксис bash);
+#   2. скачанные файлы меню и vendor проверяются по SHA256;
 #   3. новое меню кладётся рядом как vm_menu.new, только потом backup и подмена;
-#   4. при любом сбое старое меню остаётся на месте или восстанавливается из backup,
-#      а скрипт завершается с кодом 1 — без ложного «успеха».
+#   4. при сбое подмены старое меню восстанавливается из backup; ошибки
+#      настройки ярлыка и лаунчера после подмены возвращают ненулевой код.
 #
 set -o pipefail
 
@@ -28,9 +28,12 @@ if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
   exit 1
 fi
 
-cat > /root/temp_update_menu.sh <<\END
-#!/bin/bash
-set -o pipefail
+# Один запуск за раз, включая обновления из cron.
+exec 9>/root/.debianbitrixvm-update.lock || exit 1
+if ! flock -n 9; then
+    echo "Обновление меню уже выполняется." >&2
+    exit 1
+fi
 
 REPO_URL="https://github.com/Bx-Project-Hub/DebianBitrixVM.git"
 BRANCH="master"
@@ -55,7 +58,7 @@ fi
 
 # --- 1. Клон во временный каталог -------------------------------------------
 TMP_DIR="$(mktemp -d)" || fail "не удалось создать временный каталог"
-trap 'rm -rf "$TMP_DIR"' EXIT
+trap 'rm -rf "$TMP_DIR" "$NEW_DIR"' EXIT
 
 git clone --depth 1 --filter=blob:none --sparse --branch "$BRANCH" "$REPO_URL" "$TMP_DIR/repo" \
     || fail "не удалось склонировать $REPO_URL"
@@ -78,7 +81,7 @@ if [ -f "$TMP_DIR/repo/$DIR_NAME_MENU/CHECKSUMS.sha256" ]; then
     ( cd "$TMP_DIR/repo/$DIR_NAME_MENU" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
         || fail "контрольные суммы меню не совпадают — обновление отменено"
 else
-    echo "Предупреждение: в репозитории нет $DIR_NAME_MENU/CHECKSUMS.sha256" >&2
+    fail "в репозитории нет $DIR_NAME_MENU/CHECKSUMS.sha256"
 fi
 
 new_version="$(sed -n 's/^BS_VERSION_MENU="\(.*\)"$/\1/p' "$TMP_DIR/repo/$DIR_NAME_MENU/bash_scripts/config.sh" | head -n1)"
@@ -86,14 +89,23 @@ new_version="$(sed -n 's/^BS_VERSION_MENU="\(.*\)"$/\1/p' "$TMP_DIR/repo/$DIR_NA
 # --- 3. Раскладываем новое меню рядом ---------------------------------------
 rm -rf "$NEW_DIR"
 cp -a "$TMP_DIR/repo/$DIR_NAME_MENU" "$NEW_DIR" || fail "не удалось скопировать новое меню"
-chmod -R +x "$NEW_DIR" || fail "не удалось выставить права на новое меню"
+chmod +x "$NEW_DIR/menu.sh" || fail "не удалось выставить права на новое меню"
+
+# Vendor входит в новую копию только после проверки и успешного копирования.
+VENDOR_SOURCE="$TMP_DIR/repo/vendor"
+[ -f "$VENDOR_SOURCE/CHECKSUMS.sha256" ] \
+    || fail "в репозитории нет манифеста vendor"
+( cd "$VENDOR_SOURCE" && sha256sum -c CHECKSUMS.sha256 --quiet ) \
+    || fail "контрольные суммы vendor не совпадают"
+cp -a "$VENDOR_SOURCE" "$NEW_DIR/vendor" || fail "не удалось скопировать vendor"
 
 # --- 4. Backup текущего меню ------------------------------------------------
-current_date="$(date "+%d.%m.%Y %H:%M:%S")"
-full_path_backup_menu="$DEST_DIR_BACKUP_MENU/$current_date"
+full_path_backup_menu=""
 
 if [ -d "$DEST_DIR_MENU/$DIR_NAME_MENU" ]; then
-    mkdir -p "$full_path_backup_menu" || fail "не удалось создать каталог backup"
+    mkdir -p "$DEST_DIR_BACKUP_MENU" || fail "не удалось создать каталог backup"
+    full_path_backup_menu="$(mktemp -d "$DEST_DIR_BACKUP_MENU/$(date +%Y%m%d-%H%M%S).XXXXXX")" \
+        || fail "не удалось создать каталог резервной копии"
     mv -f "$DEST_DIR_MENU/$DIR_NAME_MENU" "$full_path_backup_menu/$DIR_NAME_MENU" \
         || fail "не удалось переместить текущее меню в backup"
 else
@@ -102,72 +114,40 @@ fi
 
 # --- 5. Подмена с откатом ---------------------------------------------------
 if ! mv -f "$NEW_DIR" "$DEST_DIR_MENU/$DIR_NAME_MENU"; then
-    if [ -n "$full_path_backup_menu" ] && [ -d "$full_path_backup_menu/$DIR_NAME_MENU" ]; then
-        mv -f "$full_path_backup_menu/$DIR_NAME_MENU" "$DEST_DIR_MENU/$DIR_NAME_MENU"
+    if [ -n "$full_path_backup_menu" ]; then
+        if ! mv -f "$full_path_backup_menu/$DIR_NAME_MENU" "$DEST_DIR_MENU/$DIR_NAME_MENU"; then
+            echo "Ошибка отката. Резервная копия: $full_path_backup_menu/$DIR_NAME_MENU" >&2
+            exit 1
+        fi
         echo "Выполнен откат из backup: $full_path_backup_menu/$DIR_NAME_MENU" >&2
     fi
     fail "не удалось заменить меню"
 fi
 
-if [ ! -f "$FULL_PATH_MENU_FILE" ]; then
-    rm -rf "$DEST_DIR_MENU/$DIR_NAME_MENU"
-    if [ -n "$full_path_backup_menu" ] && [ -d "$full_path_backup_menu/$DIR_NAME_MENU" ]; then
-        mv -f "$full_path_backup_menu/$DIR_NAME_MENU" "$DEST_DIR_MENU/$DIR_NAME_MENU"
-        echo "Выполнен откат из backup: $full_path_backup_menu/$DIR_NAME_MENU" >&2
-    fi
-    fail "после установки файл $FULL_PATH_MENU_FILE не найден"
-fi
-
-# --- 5a. Вендорные файлы (локальные копии внешних артефактов) ---------------
-# Обновляем vm_menu/vendor из репозитория с проверкой контрольных сумм.
-# Ошибка здесь не должна ломать меню: при отсутствии vendor включается
-# резервный путь (скачивание из репозитория проекта).
-if [ -d "$TMP_DIR/repo/vendor" ]; then
-    if [ -f "$TMP_DIR/repo/vendor/CHECKSUMS.sha256" ] \
-       && ( cd "$TMP_DIR/repo/vendor" && sha256sum -c CHECKSUMS.sha256 --quiet ); then
-        mkdir -p "$DEST_DIR_MENU/$DIR_NAME_MENU/vendor"
-        rsync -a --delete "$TMP_DIR/repo/vendor/" "$DEST_DIR_MENU/$DIR_NAME_MENU/vendor/" \
-            && echo "Вендорные файлы обновлены: $DEST_DIR_MENU/$DIR_NAME_MENU/vendor"
-    else
-        echo "Предупреждение: контрольные суммы vendor не совпадают — файлы не обновлены." >&2
-    fi
-else
-    echo "Предупреждение: в репозитории нет каталога vendor." >&2
-fi
-
 # --- 6. Автозапуск по SSH и символическая ссылка ----------------------------
 if ! grep -qF "$FULL_PATH_MENU_FILE" /root/.profile; then
-  cat << INSTALL_MENU >> /root/.profile
+  if ! cat << INSTALL_MENU >> /root/.profile
 
 if [ -n "\$SSH_CONNECTION" ]; then
   $FULL_PATH_MENU_FILE
 fi
 
 INSTALL_MENU
+  then
+    echo "Меню обновлено, но не удалось настроить автозапуск в /root/.profile." >&2
+    exit 1
+  fi
 fi
 
-ln -sfn "$FULL_PATH_MENU_FILE" "$DEST_DIR_MENU/menu.sh"
-
-# Сбрасываем кеш проверки версии, иначе меню ещё сутки показывает старую версию
-rm -f "/tmp/configs.tmp"
-rm -f "/tmp/new_version_menu.tmp"
-
-echo ""
-echo "Меню обновлено до версии ${new_version:-?}"
-if [ -n "$full_path_backup_menu" ]; then
-    echo "Резервная копия предыдущего меню: $full_path_backup_menu/$DIR_NAME_MENU"
+if ! ln -sfn "$FULL_PATH_MENU_FILE" "$DEST_DIR_MENU/menu.sh"; then
+    echo "Меню обновлено, но не удалось создать ссылку $DEST_DIR_MENU/menu.sh." >&2
+    exit 1
 fi
-if [ "${AUTO_MODE:-0}" != "1" ]; then
-    echo "Запуск: /root/menu.sh"
-fi
-echo ""
-
-END
 
 # Лаунчер для команды update_menu и для cron-задачи автообновления:
 # всегда скачивает актуальный скрипт с master, поэтому не устаревает.
 # Лаунчер перезаписывается при каждом обновлении, чтобы не устаревать
-  cat > /usr/local/bin/update_menu <<'LAUNCHER'
+if ! cat > /usr/local/bin/update_menu <<'LAUNCHER'
 #!/bin/bash
 # Обновление меню Debian BitrixVM.
 # Запускает актуальный update_menu.sh с GitHub: bash update_menu [--auto]
@@ -180,12 +160,25 @@ trap 'rm -f "$tmp"' EXIT
 if ! curl -fsSL -H "Accept: application/vnd.github.raw" "$API_URL" -o "$tmp" 2>/dev/null; then
   curl -fsSL "$RAW_URL" -o "$tmp" || { echo "Не удалось скачать update_menu.sh" >&2; exit 1; }
 fi
-exec bash "$tmp" "$@"
+[[ -s "$tmp" ]] || exit 1
+bash "$tmp" "$@"
 LAUNCHER
-  chmod 0755 /usr/local/bin/update_menu
+then
+    echo "Меню обновлено, но не удалось записать /usr/local/bin/update_menu." >&2
+    exit 1
+fi
+chmod 0755 /usr/local/bin/update_menu || exit 1
 
-AUTO_MODE="${AUTO_MODE}" bash /root/temp_update_menu.sh
-update_status=$?
-rm -f /root/temp_update_menu.sh
-exit $update_status
 
+# Сбрасываем кеш проверки версии, иначе меню ещё сутки показывает старую версию
+rm -f /root/.cache/debianbitrixvm/{new-version,config}
+
+echo ""
+echo "Меню обновлено до версии ${new_version:-?}"
+if [ -n "$full_path_backup_menu" ]; then
+    echo "Резервная копия предыдущего меню: $full_path_backup_menu/$DIR_NAME_MENU"
+fi
+if [ "${AUTO_MODE:-0}" != "1" ]; then
+    echo "Запуск: /root/menu.sh"
+fi
+echo ""

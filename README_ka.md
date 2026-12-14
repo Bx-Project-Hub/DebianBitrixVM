@@ -6,7 +6,7 @@
 
 # **ინფორმაცია**
 მენიუ Bitrix-ის გარემოს სამართავად, ადაპტირებული **Debian 12 / Debian 13**-ისთვის. მთავარი სამიზნე — Debian 13 (trixie): პროექტი ცვლის CentOS 9 გარემოს თანამედროვე Debian მანქანებზე.  
-გარემო შედგენილია **1C-Bitrix-ის ოფიციალური დოკუმენტაციის** მიხედვით — კურსი [«გარემოს მოწყობა Debian 13-ისთვის»](https://dev.1c-bitrix.ru/learning/course/index.php?COURSE_ID=32) (პაკეტები, Nginx, PHP, Apache, MySQL/MariaDB, PostgreSQL, Redis, push-server) — და Bitrix პროდუქტების ოფიციალური სისტემური მოთხოვნების შესაბამისად. ავტომატიზაცია აგებულია **Ansible-ის სტანდარტული სქემით** (`playbooks/` + `roles/`: `defaults`, `vars`, `tasks`, `meta`), გამოიყენება მხოლოდ `ansible.builtin` მოდულები, გარე კოლექციების გარეშე.
+გარემო შედგენილია **1C-Bitrix-ის ოფიციალური დოკუმენტაციის** მიხედვით — კურსი [«გარემოს მოწყობა Debian 13-ისთვის»](https://dev.1c-bitrix.ru/learning/course/index.php?COURSE_ID=32) (პაკეტები, Nginx, PHP, Apache, MySQL/MariaDB, PostgreSQL, Redis, push-server) — და Bitrix პროდუქტების ოფიციალური სისტემური მოთხოვნების შესაბამისად. ავტომატიზაცია აგებულია **Ansible-ის სტანდარტული სქემით** (`playbooks/` + `roles/`: `defaults`, `vars`, `tasks`, `meta`).
 
 ---
 

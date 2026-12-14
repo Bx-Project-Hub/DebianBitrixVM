@@ -38,15 +38,15 @@ main_menu(){
     local msg_new_version_menu=""
     local update_menu_action=""
     local nv=""
-    if [ -f "/tmp/new_version_menu.tmp" ]; then
-      read -r nv < /tmp/new_version_menu.tmp || nv=""
+    if [ -f "/root/.cache/debianbitrixvm/new-version" ]; then
+      read -r nv < /root/.cache/debianbitrixvm/new-version || nv=""
       # Показываем уведомление, только если предложенная версия СТРОГО новее
       # текущей. Защита от залипшего файла после откатов и даунгрейдов.
       if [[ -n "$nv" ]] && version_is_newer "$nv" "$BS_VERSION_MENU"; then
         msg_new_version_menu="$(t menu.new_version "$BS_VERSION_MENU" "$nv" "$BS_REPOSITORY_URL" "$BS_REPOSITORY_URL")"
         update_menu_action="$(t menu.update_action)"
       else
-        rm -f /tmp/new_version_menu.tmp
+        rm -f /root/.cache/debianbitrixvm/new-version
         nv=""
       fi
     fi

@@ -52,31 +52,28 @@ action_create_site(){
 }
 
 action_check_new_version_menu(){
-  local file_temp_config="/tmp/configs.tmp"
-  local file_new_version="/tmp/new_version_menu.tmp"
+  local cache_dir=/root/.cache/debianbitrixvm
+  local file_temp_config="$cache_dir/config"
+  local file_new_version="$cache_dir/new-version"
+  local current_time file_time temp_config new_version
 
   if [[ -z ${BS_REPOSITORY_URL_FILE_VERSION} ]] || [[ -z ${BS_REPOSITORY_URL} ]] || [[ -z ${BS_CHECK_UPDATE_MENU_MINUTES} ]]; then
-      rm -f "${file_new_version}"
-      return;
+      rm -f "$file_new_version"
+      return
   fi
 
-  if [ -f "${file_temp_config}" ]; then
-    current_time=$(date +%s)
-    file_time=$(stat -c %Y "${file_temp_config}")
-    diff=$((current_time - file_time))
-    if [ ! $diff -lt $(($BS_CHECK_UPDATE_MENU_MINUTES * 60)) ]; then
-      curl -m 5 -o "${file_temp_config}" -s ${BS_REPOSITORY_URL_FILE_VERSION} 2>/dev/null
+  (umask 077; mkdir -p "$cache_dir") || return 1
+  current_time=$(date +%s)
+  file_time=$(stat -c %Y "$file_temp_config" 2>/dev/null) || file_time=0
+  if (( current_time - file_time >= BS_CHECK_UPDATE_MENU_MINUTES * 60 )); then
+    temp_config="$(mktemp "$cache_dir/config.XXXXXX")" || return 1
+    if curl -fsSL -m 5 -o "$temp_config" "$BS_REPOSITORY_URL_FILE_VERSION" 2>/dev/null; then
+      mv -f "$temp_config" "$file_temp_config"
     fi
-    else
-      curl -m 5 -o "${file_temp_config}" -s ${BS_REPOSITORY_URL_FILE_VERSION} 2>/dev/null
+    rm -f "$temp_config"
   fi
 
-  if [ ! -f ${file_temp_config} ]; then
-    rm -f "${file_new_version}"
-    return;
-  fi
-
-  new_version=$(grep 'BS_VERSION_MENU' ${file_temp_config} | awk -F'=' '{ print $2 }' | tr -d '"')
+  new_version=$(sed -n 's/^BS_VERSION_MENU="\([0-9][0-9.]*\)"$/\1/p' "$file_temp_config" 2>/dev/null)
 
   if [[ -z ${new_version} ]]; then
     rm -f "${file_new_version}"
@@ -91,7 +88,7 @@ action_check_new_version_menu(){
     return;
   fi
 
-  echo "${new_version}" > $file_new_version
+  echo "${new_version}" > "$file_new_version"
 }
 
 function action_update_menu() {
@@ -100,7 +97,17 @@ function action_update_menu() {
     [[ -f "$menu_file" ]] || menu_file="$BS_PATH_MENU_FILE"
 
     local update_rc=0
-    bash <(curl -sL "${BS_URL_SCRIPT_UPDATE_MENU}") || update_rc=$?
+    local update_script
+    if update_script="$(mktemp)"; then
+        if curl -fsSL "${BS_URL_SCRIPT_UPDATE_MENU}" -o "$update_script" && [[ -s "$update_script" ]]; then
+            bash "$update_script" || update_rc=$?
+        else
+            update_rc=1
+        fi
+        rm -f "$update_script"
+    else
+        update_rc=1
+    fi
 
     if (( update_rc != 0 )); then
         echo ""
@@ -121,7 +128,7 @@ function action_update_menu() {
     echo ""
     echo "   $(t upd.restarting)"
     # Уведомление о новой версии и кэш проверки больше не актуальны
-    rm -f /tmp/new_version_menu.tmp /tmp/configs.tmp
+    rm -f /root/.cache/debianbitrixvm/{new-version,config}
     sleep 1
     exec "$menu_file"
 }

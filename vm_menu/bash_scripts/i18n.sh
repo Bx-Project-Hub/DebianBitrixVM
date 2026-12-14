@@ -59,6 +59,7 @@ declare -A MSG_RU=(
     [common.back_main]="Вернуться в главное меню"
     [common.back]="Назад"
     [common.check_params]="Проверьте параметры:"
+    [common.vendor_checksum]="Ошибка: SHA256 не совпадает для %s"
     [common.invalid_email]="Ошибка: некорректный e-mail."
     [common.unknown_command]="Ошибка: неизвестная команда \"%s\". Введите H для справки."
     [common.unknown_command_short]="Ошибка: неизвестная команда."
@@ -349,7 +350,7 @@ declare -A MSG_RU=(
     [autoupd.no_launcher]="Внимание: /usr/local/bin/update_menu не найден — автообновление не сработает (переустановите меню)."
     [upd.confirm_pkgs]="Обновить пакеты системы (apt update && apt upgrade)?"
     [upd.confirm_menu]="Обновить меню (текущая версия сохранится в /root/backup_vm_menu)?"
-    [upd.failed]="Обновление не выполнено (код %s). Текущее меню продолжает работать."
+    [upd.failed]="При обновлении возникла ошибка (код %s)."
     [upd.no_file]="Обновление выполнено, но файл меню не найден: %s"
     [upd.run_manual]="Запустите меню вручную: /root/menu.sh"
     [upd.restarting]="Перезапуск меню..."
@@ -400,6 +401,7 @@ declare -A MSG_EN=(
     [common.back_main]="Back to the main menu"
     [common.back]="Back"
     [common.check_params]="Check the parameters:"
+    [common.vendor_checksum]="Error: SHA256 mismatch for %s"
     [common.invalid_email]="Error: invalid e-mail address."
     [common.unknown_command]="Error: unknown command \"%s\". Type H for help."
     [common.unknown_command_short]="Error: unknown command."
@@ -679,7 +681,7 @@ declare -A MSG_EN=(
     [autoupd.no_launcher]="Warning: /usr/local/bin/update_menu not found — auto-update will not run (reinstall the menu)."
     [upd.confirm_pkgs]="Update system packages (apt update && apt upgrade)?"
     [upd.confirm_menu]="Update the menu (the current version will be backed up to /root/backup_vm_menu)?"
-    [upd.failed]="Update failed (code %s). The current menu keeps working."
+    [upd.failed]="An error occurred during the update (code %s)."
     [upd.no_file]="Update finished, but the menu file was not found: %s"
     [upd.run_manual]="Start the menu manually: /root/menu.sh"
     [upd.restarting]="Restarting the menu..."
@@ -748,15 +750,17 @@ function i18n_help_text() {
       в msmtp-wrapper (обычно это домен сайта). Аккаунт default используется,
       если аккаунт сайта не найден.
    8) Дополнения — Sphinx, сервер конвертации файлов, Netdata, PostgreSQL,
-      restore.php (разместить по запросу / удалить).
+      restore.php (разместить по запросу / удалить), приложения Bitrix и memcached.
+   9) Эмуляция BitrixVM — переменная BITRIX_VA_VER в /etc/apache2/envvars
+      (нужна некоторым решениям маркетплейса).
+   10) Push&Pull — проверка публикации, просмотр сертификата и настройка
+       отдельного домена.
 
    СКРИПТ ВОССТАНОВЛЕНИЯ restore.php
    Хранить restore.php в каталоге сайта постоянно нельзя: он разворачивает
    архив резервной копии. В проекте файла нет, при создании сайта он не
    копируется. Порядок: 8 → 5 → 1 (разместить) → восстановление портала →
    8 → 5 → 2 (удалить).
-   9) Эмуляция BitrixVM — переменная BITRIX_VA_VER в /etc/apache2/envvars
-      (нужна некоторым решениям маркетплейса).
 
    СЕРВЕР
    A) Обновление пакетов — apt update && apt upgrade.
@@ -828,19 +832,23 @@ HELP
       msmtp-wrapper (usually the site domain). The default account is used when no
       account is found for the site.
    8) Add-ons — Sphinx, file conversion server, Netdata, PostgreSQL,
-      restore.php (place on demand / remove).
+      restore.php (place on demand / remove), Bitrix applications and memcached.
+   9) BitrixVM emulation — the BITRIX_VA_VER variable in /etc/apache2/envvars
+      (required by some Marketplace solutions).
+   10) Push&Pull — check publication, inspect the certificate and configure
+       a separate domain.
 
    RESTORE SCRIPT restore.php
    restore.php must not stay in a site directory permanently: it deploys a
    backup archive. The project does not ship the file and does not copy it
    on site creation. Workflow: 8 → 5 → 1 (place) → restore the portal →
    8 → 5 → 2 (remove).
-   9) BitrixVM emulation — the BITRIX_VA_VER variable in /etc/apache2/envvars
-      (required by some Marketplace solutions).
 
    SERVER
    A) Package update — apt update && apt upgrade.
    R) Reboot. P) Shut down. U) Menu update.
+   C) Enable or disable daily menu updates via crontab.
+   N) Server hostname (hostnamectl and /etc/hosts).
 
    INTERFACE LANGUAGE
    The language follows the system locale: a Russian locale (ru_RU.UTF-8) gives the

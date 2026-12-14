@@ -360,12 +360,12 @@ function vendor_get() {  # vendor_get <путь внутри vendor> <куда; 
             expected="$(awk -v f="$rel" '$2 == f { print $1 }' "$manifest")"
             actual="$(sha256sum "$src" | awk '{print $1}')"
             if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
-                echo "Ошибка: SHA256 не совпадает для ${rel}" >&2
+                printf '%s\n' "$(t common.vendor_checksum "$rel")" >&2
                 return 1
             fi
         fi
         if [ "$dest" = "-" ]; then cat "$src"; else cp -f "$src" "$dest"; fi
-        return 0
+        return $?
     fi
     local url="${BS_VENDOR_RAW_BASE:-}/$rel"
     if [ "$dest" = "-" ]; then
