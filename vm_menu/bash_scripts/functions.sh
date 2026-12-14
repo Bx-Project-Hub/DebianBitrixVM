@@ -100,6 +100,9 @@ main_menu(){
     fi
     echo -e "     ${C_YELLOW}N)${C_RESET} $(t menu.item_hostname "${SERVER_HOSTNAME:-?}")"
     echo -e "     ${C_YELLOW}D)${C_RESET} $(t menu.item_disk_benchmark)"
+    echo -e "     ${C_YELLOW}S)${C_RESET} $(t menu.item_diagnostics)"
+    echo -e "     ${C_YELLOW}B)${C_RESET} $(t menu.item_pool)"
+    echo -e "     ${C_YELLOW}L)${C_RESET} $(t menu.item_language)"
 
     echo ""
     echo -e "     ${C_YELLOW}H)${C_RESET} $(t menu.item_help)"
@@ -129,6 +132,9 @@ main_menu(){
      "C"|"c"|"autoupdate") action_toggle_menu_autoupdate ;;
      "N"|"n"|"hostname") server_hostname ;;
      "D"|"d") disk_benchmark; press_any_key_to_return_menu ;;
+     "S"|"s") show_service_diagnostics ;;
+     "B"|"b") bind_primary_portal; press_any_key_to_return_menu ;;
+     "L"|"l") change_menu_language ;;
      "H"|"h"|"?") show_help ;;
      "DELETE_SITE") delete_site ;;
      0|z|q) exit ;;
@@ -382,6 +388,11 @@ function get_lets_encrypt_certificate() {
     fi
 
     local domain="$SELECTED_SITE"
+    if [[ "$domain" == "$BS_DEFAULT_SITE_NAME" ]]; then
+        bind_primary_portal
+        press_any_key_to_return_menu
+        return
+    fi
     local path_site="${BS_PATH_SITES}/${domain}"
     local email="" is_www="N" redirect_to_https="N"
 
@@ -864,29 +875,30 @@ function push_menu() {
     esac
 }
 
-# Проверка публикации /bitrix/pub/ и /bitrix/subws/ на домене выбранного сайта
+# Внешние клиенты используют HTTPS WebSocket, публикация PHP идёт через localhost.
 function push_check_publication() {
     if ! choose_site "$(t push.choose_site)"; then
         press_any_key_to_return_menu
         return
     fi
 
-    local domain="$SELECTED_SITE" path code
-    for path in "$BS_PUSH_SERVER_PUB_PATH" "$BS_PUSH_SERVER_SUBWS_PATH"; do
-        echo ""
-        code="$(curl -sk -o /dev/null -m 10 -w '%{http_code}' "https://${domain}${path}" 2>/dev/null)"
-        case "${code:-000}" in
-            200|400|404|426)
-                echo "   $(t push.result_ok "${domain}" "${path}" "${code}")"
-                ;;
-            *)
-                echo "   $(t push.result_fail "${domain}" "${path}" "${code:-000}")"
-                ;;
+    local domain="$SELECTED_SITE" code
+    if [[ "$domain" == "$BS_DEFAULT_SITE_NAME" ]]; then
+        domain="$(get_primary_portal_domain)" || domain=""
+    fi
+    if [[ -z "$domain" ]]; then
+        printf '   %s\n' "$(t pool.use_wizard)"
+    else
+        code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' \
+            "https://${domain}${BS_PUSH_SERVER_SUBWS_PATH}" 2>/dev/null)" || code=000
+        case "$code" in
+            400|426) printf '   %s\n' "$(t push.result_ok "$domain" "$BS_PUSH_SERVER_SUBWS_PATH" "$code")" ;;
+            *) printf '   %s\n' "$(t push.result_fail "$domain" "$BS_PUSH_SERVER_SUBWS_PATH" "$code")" ;;
         esac
-    done
-    echo ""
-    echo "   $(t push.result_note)"
-
+    fi
+    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' \
+        'http://127.0.0.1:8895/bitrix/pub/' 2>/dev/null)" || code=000
+    printf '   %s\n' "$(t push.local_http "$code")"
     press_any_key_to_return_menu
 }
 
@@ -898,6 +910,18 @@ function push_check_certificate() {
     fi
 
     local domain="$SELECTED_SITE" info issuer end_date days_left end_ts now_ts
+    if [[ "$domain" == "$BS_DEFAULT_SITE_NAME" ]]; then
+        domain="$(get_primary_portal_domain)" || domain=""
+        if [[ -z "$domain" ]]; then
+            printf '   %s\n' "$(t pool.use_wizard)"
+        else
+            local pem="/etc/letsencrypt/live/bitrixvm-pool-$domain/fullchain.pem"
+            printf '   %s\n' "$(t pool.current "$domain")"
+            openssl x509 -in "$pem" -noout -issuer -enddate || true
+        fi
+        press_any_key_to_return_menu
+        return
+    fi
     info="$(echo | timeout 10 openssl s_client -servername "$domain" -connect "${domain}:443" 2>/dev/null \
         | openssl x509 -noout -issuer -enddate 2>/dev/null)"
 
@@ -1077,6 +1101,75 @@ function update_server() {
         return
     fi
     action_update_server
+}
+
+function change_menu_language() {
+    local choice language
+    read -r -p "   $(t language.prompt)" choice || return 0
+    case "$choice" in 1) language=ru ;; 2) language=en ;; 3) language=auto ;; *) return 0 ;; esac
+    if save_menu_language "$language"; then
+        unset BS_MENU_LANG
+        i18n_init
+        printf '   %s\n' "$(t language.saved)"
+    else
+        printf '   %s\n' "$(t language.failed)" >&2
+    fi
+    press_any_key_to_return_menu
+}
+
+function show_service_diagnostics() {
+    clear
+    printf '\n   %s\n   %s\n' "$(t diag.title)" "$(t diag.columns)"
+    print_service_resources
+    printf '\n   %s\n' "$(t diag.failed_units)"
+    local -a failed=()
+    mapfile -t failed < <(list_failed_units)
+    local i choice
+    if (( ${#failed[@]} == 0 )); then
+        printf '   %s\n' "$(t diag.no_failed)"
+        press_any_key_to_return_menu
+        return
+    fi
+    for i in "${!failed[@]}"; do
+        printf '   %d) %s\n' "$((i + 1))" "${failed[i]}"
+    done
+    read -r -p "   $(t diag.unit_prompt)" choice || return
+    if [[ "$choice" =~ ^[1-9][0-9]{0,3}$ ]] && (( choice <= ${#failed[@]} )); then
+        journalctl -b --unit "${failed[choice-1]}" --lines 25 --no-pager -o short-iso ||
+            printf '   %s\n' "$(t diag.no_journal)"
+        press_any_key_to_return_menu
+    fi
+}
+
+function bind_primary_portal() {
+    local domain current email www=false
+    current="$(get_primary_portal_domain)"
+    printf '\n   %s\n' "$(t pool.title)"
+    read -r -p "   $(t pool.domain "${current:-example.com}")" domain || return
+    domain="${domain:-$current}"
+    if ! is_valid_domain "$domain"; then
+        printf '   %s\n' "$(t add.invalid_domain)"
+        return 1
+    fi
+    domain="${domain,,}"
+    if confirm_action "$(t pool.www "$domain")"; then www=true; fi
+    read -r -p "   $(t pool.email)" email || return
+    if [[ -n "$email" ]] && ! is_valid_email "$email"; then
+        printf '   %s\n' "$(t common.invalid_email)"
+        return 1
+    fi
+    confirm_action "$(t pool.confirm "$domain" "$BS_PATH_DEFAULT_SITE")" || return 0
+    local vars
+    vars="$(jq -cn --arg domain "$domain" --arg email "$email" --argjson www "$www" \
+        --arg path "$BS_PATH_DEFAULT_SITE" \
+        '{pool_domain:$domain, pool_email:$email, pool_www:$www, pool_document_root:$path}')" || return 1
+    if ansible-playbook "$dir/$BS_PATH_ANSIBLE_PLAYBOOKS/bind_primary_portal.yaml" \
+         $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$vars"; then
+        printf '   %s\n' "$(t pool.ok)"
+    else
+        printf '   %s\n' "$(t pool.fail)"
+        return 1
+    fi
 }
 
 # Подоболочка ограничивает действие trap текущим замером.

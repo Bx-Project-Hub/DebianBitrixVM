@@ -51,16 +51,34 @@ if [[ "$(dpkg --print-architecture)" != "amd64" ]]; then
   exit 1
 fi
 
-echo "Текущая локаль сеанса: $current_locale"
+# Язык диалогов выбирается отдельно от системной локали.
+INSTALL_MENU_LANG="${INSTALL_MENU_LANG:-}"
+if [[ -z "$INSTALL_MENU_LANG" && -t 0 ]]; then
+  read -r -p "Язык установки и меню / Installer and menu language [1=Русский, 2=English, 3=Auto]: " _lang || _lang=""
+  case "$_lang" in 1|ru) INSTALL_MENU_LANG=ru ;; 2|en) INSTALL_MENU_LANG=en ;; *) INSTALL_MENU_LANG=auto ;; esac
+fi
+INSTALL_MENU_LANG="${INSTALL_MENU_LANG:-auto}"
+case "$INSTALL_MENU_LANG" in ru|en|auto) ;; *) echo "INSTALL_MENU_LANG must be ru, en or auto." >&2; exit 1 ;; esac
+
+function install_text() {
+  case "${INSTALL_MENU_LANG}:${current_locale}" in
+    ru:*|auto:ru*) printf '%s' "$1" ;;
+    *) printf '%s' "$2" ;;
+  esac
+}
+export -f install_text
+export INSTALL_MENU_LANG current_locale
+
+echo "$(install_text "Текущая локаль сеанса" "Current session locale"): $current_locale"
 if [[ "$ru_charmap" == "UTF-8" ]]; then
-  echo "Локаль ru_RU.UTF-8 доступна."
+  echo "$(install_text "Локаль ru_RU.UTF-8 доступна." "The ru_RU.UTF-8 locale is available.")"
 else
-  echo "Локаль ru_RU.UTF-8 пока недоступна."
+  echo "$(install_text "Локаль ru_RU.UTF-8 пока недоступна." "The ru_RU.UTF-8 locale is unavailable.")"
 fi
 
 SET_RUSSIAN_LOCALE=0
 if [[ -t 0 ]]; then
-  read -r -p "Сделать ru_RU.UTF-8 системной локалью? [д/Н]: " locale_choice || locale_choice=""
+  read -r -p "$(install_text "Сделать ru_RU.UTF-8 системной локалью? [д/Н]: " "Set ru_RU.UTF-8 as the system locale? [y/N]: ")" locale_choice || locale_choice=""
   case "$locale_choice" in
     д|Д|да|Да|ДА|y|Y|yes|YES) SET_RUSSIAN_LOCALE=1 ;;
   esac
@@ -75,10 +93,10 @@ BRANCH="${BRANCH:-master}"
 if [[ -z "$DB_ENGINE" ]]; then
   if [[ -t 0 ]]; then
     echo ""
-    echo "Выберите СУБД:"
-    echo "  1) MySQL 8.4 LTS (Oracle) — по умолчанию"
+    echo "$(install_text "Выберите СУБД:" "Choose a database server:")"
+    echo "$(install_text "  1) MySQL 8.4 LTS (Oracle) — по умолчанию" "  1) MySQL 8.4 LTS (Oracle) — default")"
     echo "  2) Percona Server for MySQL 8.4 LTS"
-    read -r -p "Введите 1 или 2 [1]: " _db_choice
+    read -r -p "$(install_text "Введите 1 или 2 [1]: " "Enter 1 or 2 [1]: ")" _db_choice || _db_choice=""
     case "$_db_choice" in
       2|percona|Percona) DB_ENGINE="percona" ;;
       *) DB_ENGINE="mysql" ;;
@@ -105,11 +123,11 @@ if [[ -f "$SCRIPT_DIR/vm_menu/bash_scripts/config.sh" &&
   LOCAL_SOURCE="$SCRIPT_DIR"
 fi
 
-echo "СУБД: $DB_ENGINE"
+echo "$(install_text "СУБД" "Database server"): $DB_ENGINE"
 if [[ -n "$LOCAL_SOURCE" ]]; then
-  echo "Источник установки: локальная копия $LOCAL_SOURCE"
+  echo "$(install_text "Источник установки: локальная копия" "Installation source: local checkout") $LOCAL_SOURCE"
 else
-  echo "Источник установки: GitHub ($BRANCH)"
+  echo "$(install_text "Источник установки" "Installation source"): GitHub ($BRANCH)"
 fi
 
 installer_script="$(mktemp /root/.debianbitrixvm-install.XXXXXX)"
@@ -184,11 +202,11 @@ if [[ "$SET_RUSSIAN_LOCALE" == 1 ]]; then
     locale_backup="$(mktemp /root/.debianbitrixvm-locale.XXXXXX)"
     cp -- "$locale_file" "$locale_backup"
     cmp -s -- "$locale_file" "$locale_backup"
-    echo "Резервная копия настроек локали: $locale_backup"
+    echo "$(install_text "Резервная копия настроек локали" "Locale settings backup"): $locale_backup"
   fi
   update-locale --locale-file "$locale_file" LANG=ru_RU.UTF-8 LC_ALL
   export LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8
-  echo "Системная локаль установлена: ru_RU.UTF-8."
+  echo "$(install_text "Системная локаль установлена: ru_RU.UTF-8." "System locale set to ru_RU.UTF-8.")"
 fi
 
 # Доставляем на сервер скрипты установки, меню и вендорные файлы ДО запуска
@@ -219,6 +237,10 @@ SETUP_SCRIPT="$SOURCE_DIR/repositories/bitrix-gt/custom_bitrix_setup.sh"
 mkdir -p "$VENDOR_DIR_MENU"
 rsync -a --delete --exclude=/vendor/ "$SOURCE_DIR/$DIR_NAME_MENU/" "$DEST_DIR_MENU/$DIR_NAME_MENU/"
 rsync -a --delete "$SOURCE_DIR/vendor/" "$VENDOR_DIR_MENU/"
+# Штатное обновление меню не перезаписывает этот файл.
+source "$DEST_DIR_MENU/$DIR_NAME_MENU/bash_scripts/i18n.sh"
+save_menu_language "$INSTALL_MENU_LANG"
+
 
 # Запускаем скрипт установки окружения Bitrix (custom_bitrix_setup.sh).
 # Он создаёт и выполняет /root/run.sh, а сгенерированные пароли сохраняет

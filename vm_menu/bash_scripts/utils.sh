@@ -549,6 +549,14 @@ function render_status_panel() {
     status_panel_row "${l_system}${system_message}" \
         "${C_GREY}${l_system}${C_RESET}${system_color}${system_message}${C_RESET}"
 
+    if [[ "$system_state" == degraded ]]; then
+        local failed_count="${#STATUS_FAILED_UNITS[@]}" unit
+        status_panel_row "$(t diag.failed_count "$failed_count") · $(t diag.more)"
+        for unit in "${STATUS_FAILED_UNITS[@]:0:2}"; do
+            status_panel_row "  $unit" "  ${C_RED}${unit}${C_RESET}"
+        done
+    fi
+
     local l_load l_cpu l_mem l_disk l_uptime
     l_load="$(pad_right "$(t status.load)" 11)"
     l_cpu="$(pad_right "CPU" 11)"
@@ -596,6 +604,11 @@ function collect_status_panel() {
         *) STATUS_SYSTEM_STATE=unknown ;;
     esac
 
+    STATUS_FAILED_UNITS=()
+    if [[ "$STATUS_SYSTEM_STATE" == degraded ]]; then
+        mapfile -t STATUS_FAILED_UNITS < <(list_failed_units)
+    fi
+
     local root_disks
     root_disks="$(get_root_disks)" || root_disks=""
     mapfile -t STATUS_ROOT_DISKS <<< "${root_disks:-$(t status.device_unknown)}"
@@ -625,6 +638,13 @@ function collect_status_panel() {
 function get_site_ssl_days() {
     local domain="$1"
     local pem="/etc/letsencrypt/live/${domain}/cert.pem"
+
+    if [[ "$domain" == "$BS_DEFAULT_SITE_NAME" ]]; then
+        local pool_domain
+        if pool_domain="$(get_primary_portal_domain)" && [[ -n "$pool_domain" ]]; then
+            pem="/etc/letsencrypt/live/bitrixvm-pool-${pool_domain}/cert.pem"
+        fi
+    fi
 
     [ -r "$pem" ] || return 0
 
@@ -806,6 +826,11 @@ function render_environment_panel() {
         status_panel_row "  $(t env.no_sites)" "  ${C_GREY}$(t env.no_sites)${C_RESET}"
     fi
 
+    local pool_domain
+    if pool_domain="$(get_primary_portal_domain)" && [[ -n "$pool_domain" ]]; then
+        status_panel_row "$(t pool.current "$pool_domain")"
+    fi
+
     local push_version push_state push_color
     IFS='|' read -r push_version push_state <<< "${ENV_PUSH:-?|not-found}"
     case "$push_state" in
@@ -900,12 +925,65 @@ function get_database_service_name() {
     printf '%s' "$BS_MYSQL_SERVICE_NAME"
 }
 
+function get_primary_portal_domain() {
+    local file=/etc/nginx/bitrixvm-pool-domain
+    [[ -r "$file" ]] && head -n 1 "$file"
+}
+
+function list_failed_units() {
+    systemctl list-units --state=failed --plain --no-legend --no-pager 2>/dev/null |
+        awk 'NF {print $1}'
+}
+
+function get_core_service_names() {
+    printf '%s\n' "$BS_SERVICE_NGINX_NAME" "$BS_SERVICE_APACHE_NAME" "$(get_database_service_name)" \
+        "$BS_REDIS_SERVICE_NAME" "$BS_PUSH_SERVER_SERVICE_NAME" cron nftables ssh certbot.timer
+}
+
+# CPU — среднее за 0,5 с в процентах одного ядра, RAM — по cgroup.
+function print_service_resources() {
+    local -a units=()
+    mapfile -t units < <(get_core_service_names)
+    local extra
+    while IFS= read -r extra; do
+        [[ -z "$extra" ]] || units+=("$extra")
+    done < <(get_installed_addon_units)
+    local before after started finished unavailable
+    unavailable="$(t common.na)"
+    started="$(awk '{print $1}' /proc/uptime)"
+    before="$(systemctl show --property=Id,CPUUsageNSec "${units[@]}" 2>/dev/null)" || true
+    sleep 0.5
+    after="$(systemctl show --property=Id,CPUUsageNSec,MemoryCurrent,ActiveEnterTimestampMonotonic,ActiveState "${units[@]}" 2>/dev/null)" || true
+    finished="$(awk '{print $1}' /proc/uptime)"
+    LC_ALL=C awk -v elapsed="$started" -v now="$finished" -v na="$unavailable" '
+        BEGIN { RS=""; FS="\n"; delta=now-elapsed }
+        {
+            delete p
+            for (i=1; i<=NF; i++) {
+                split($i, kv, "=")
+                p[kv[1]]=kv[2]
+            }
+            id=p["Id"]; cpu=p["CPUUsageNSec"]; ram=p["MemoryCurrent"]; since=p["ActiveEnterTimestampMonotonic"]
+            if (id=="") next
+            if (p["ActiveState"]=="") { if (cpu ~ /^[0-9]+$/ && cpu<1e19) previous[id]=cpu; next }
+            percentage=memory=age=na
+            if (id in previous && cpu ~ /^[0-9]+$/ && cpu<1e19 && cpu>=previous[id] && delta>0)
+                percentage=sprintf("%.1f%%", (cpu-previous[id])/(delta*1e7))
+            if (ram ~ /^[0-9]+$/ && ram<1e19) memory=sprintf("%.1f MiB", ram/1048576)
+            if (p["ActiveState"]=="active" && since>0 && since/1e6<=now) {
+                seconds=int(now-since/1e6)
+                age=sprintf("%02d:%02d:%02d", int(seconds/3600), int(seconds%3600/60), seconds%60)
+            }
+            printf "   %-23s %-9s %-11s %-10s %s\n", id, percentage, memory, age, p["ActiveState"]
+        }
+    ' <<< "$before"$'\n\n'"$after"
+}
+
 function render_core_services() {
     panel_top "$(t status.services_title)"
     local service state plain colored pending="" pending_color=""
     local cell_width=$(( (${BS_STATUS_PANEL_WIDTH:-52} - 2) / 2 ))
-    for service in "$BS_SERVICE_NGINX_NAME" "$BS_SERVICE_APACHE_NAME" "$(get_database_service_name)" \
-        "$BS_REDIS_SERVICE_NAME" "$BS_PUSH_SERVER_SERVICE_NAME" cron nftables ssh certbot.timer; do
+    while IFS= read -r service; do
         state="$(get_service_state "$service")"
         plain="$service=$state"
         colored="$(service_badge "$service" "$state")"
@@ -921,7 +999,7 @@ function render_core_services() {
         fi
         pending="$plain"
         pending_color="$colored"
-    done
+    done < <(get_core_service_names)
     if [[ -n "$pending" ]]; then
         status_panel_row "$pending" "$pending_color"
     fi

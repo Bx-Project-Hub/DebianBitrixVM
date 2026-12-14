@@ -14,11 +14,28 @@
 # ВАЖНО: в строках с параметрами не должно быть «лишних» символов %,
 # иначе printf истолкует их как спецификаторы.
 
+# Настройка хранится отдельно от меню, чтобы сохраняться при обновлении.
+function save_menu_language() {
+    local language="$1" file="${BS_MENU_LANG_FILE:-/root/.config/debianbitrixvm/language}" tmp
+    case "$language" in ru|en|auto) ;; *) return 1 ;; esac
+    (umask 077; mkdir -p -- "${file%/*}") || return 1
+    tmp="$(mktemp "$file.XXXXXX")" || return 1
+    if ! printf '%s\n' "$language" > "$tmp" || ! mv -fT -- "$tmp" "$file"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
+
 # Определение языка интерфейса по локали.
 function detect_menu_lang() {
     case "${BS_MENU_LANG:-auto}" in
         ru|en) printf '%s' "${BS_MENU_LANG}"; return 0 ;;
     esac
+
+    local saved file="${BS_MENU_LANG_FILE:-/root/.config/debianbitrixvm/language}"
+    if [[ -r "$file" ]] && read -r saved < "$file"; then
+        case "$saved" in ru|en) printf '%s' "$saved"; return 0 ;; esac
+    fi
 
     # BS_LOCALE_ORIGINAL выставляется в menu.sh ДО принудительного C.UTF-8,
     # иначе выбор языка зависел бы от подмены локали ради Ansible.
@@ -396,6 +413,30 @@ declare -A MSG_RU=(
     [diskbench.profile_fast]="По скорости ближе к NVMe, быстрому SAS или массиву. Уверенность низкая: ВМ и кэш влияют на результат."
     [diskbench.profile_middle]="Скорость выше предела одиночного SATA. Возможны SAS, NVMe или массив. Уверенность низкая."
     [diskbench.profile_slow]="Скорость совместима с SATA или SAS; ограниченный NVMe тоже возможен. Однозначной оценки нет."
+    [menu.item_language]="Язык меню / Menu language"
+    [language.prompt]="Язык / Language: 1) Русский  2) English  3) Auto  0) Отмена: "
+    [language.saved]="Язык меню сохранён."
+    [language.failed]="Не удалось сохранить язык меню."
+    [menu.item_diagnostics]="Диагностика служб: CPU, память, аптайм и ошибки"
+    [diag.title]="Диагностика служб systemd"
+    [diag.failed_units]="Сбойные units"
+    [diag.no_failed]="Сбойных units нет."
+    [diag.columns]="Служба                  CPU %     Память      Аптайм"
+    [diag.unit_prompt]="Номер сбойного unit для просмотра последних событий [Enter — назад]: "
+    [diag.no_journal]="Журнал недоступен."
+    [diag.failed_count]="Сбои: %s"
+    [diag.more]="Подробнее: пункт S"
+    [menu.item_pool]="Привязать домен к основному порталу"
+    [pool.title]="Мастер домена основного портала"
+    [pool.domain]="Домен портала [%s]: "
+    [pool.www]="Включить www.%s в сертификат и привязку?"
+    [pool.email]="E-mail для Let’s Encrypt [Enter — без e-mail]: "
+    [pool.confirm]="Привязать %s к существующему порталу %s и настроить HTTPS?"
+    [pool.current]="Основной домен: %s"
+    [pool.ok]="Домен, сертификат и маршруты Push&Pull проверены."
+    [pool.fail]="Привязка не завершилась. Подробности выше."
+    [pool.use_wizard]="Задайте домен основного портала через мастер B."
+    [push.local_http]="Локальный издатель Push&Pull (127.0.0.1:8895): HTTP %s"
     [status.title]=" Состояние сервера "
     [status.load]="Загрузка"
     [status.mem]="Память"
@@ -754,6 +795,30 @@ declare -A MSG_EN=(
     [diskbench.profile_fast]="Throughput resembles NVMe, fast SAS or an array. Low confidence: virtualization and caching affect results."
     [diskbench.profile_middle]="Throughput exceeds a single SATA link. SAS, NVMe or an array are possible. Confidence is low."
     [diskbench.profile_slow]="Throughput fits SATA or SAS; a limited NVMe device is also possible. No single type can be inferred."
+    [menu.item_language]="Menu language / Язык меню"
+    [language.prompt]="Language / Язык: 1) Русский  2) English  3) Auto  0) Cancel: "
+    [language.saved]="Menu language saved."
+    [language.failed]="Could not save the menu language."
+    [menu.item_diagnostics]="Service diagnostics: CPU, memory, uptime and failures"
+    [diag.title]="systemd service diagnostics"
+    [diag.failed_units]="Failed units"
+    [diag.no_failed]="No failed units."
+    [diag.columns]="Service                 CPU %     Memory      Uptime"
+    [diag.unit_prompt]="Failed unit number to show recent events [Enter to go back]: "
+    [diag.no_journal]="Journal unavailable."
+    [diag.failed_count]="Failed units: %s"
+    [diag.more]="Details: item S"
+    [menu.item_pool]="Bind a domain to the primary portal"
+    [pool.title]="Primary portal domain setup"
+    [pool.domain]="Portal domain [%s]: "
+    [pool.www]="Include www.%s in the binding and certificate?"
+    [pool.email]="Let’s Encrypt email [Enter for no email]: "
+    [pool.confirm]="Bind %s to the existing portal %s and configure HTTPS?"
+    [pool.current]="Primary domain: %s"
+    [pool.ok]="Domain, certificate and Push&Pull routes verified."
+    [pool.fail]="Binding did not complete. See the output above."
+    [pool.use_wizard]="Set the primary portal domain with wizard B."
+    [push.local_http]="Local Push&Pull publisher (127.0.0.1:8895): HTTP %s"
     [status.title]=" Server status "
     [status.load]="Load"
     [status.mem]="Memory"
@@ -823,6 +888,7 @@ function i18n_help_text() {
    R) Перезагрузка. P) Выключение. U) Обновление меню.
    C) Автообновление меню по crontab (раз в сутки): включить или выключить.
    N) Имя хоста сервера (hostnamectl + /etc/hosts).
+   L) Язык меню. S) Диагностика служб. B) Домен основного портала.
    D) Замер последовательной скорости чтения и записи на корневой ФС.
 
    ЯЗЫК ИНТЕРФЕЙСА
@@ -907,6 +973,7 @@ HELP
    R) Reboot. P) Shut down. U) Menu update.
    C) Enable or disable daily menu updates via crontab.
    N) Server hostname (hostnamectl and /etc/hosts).
+   L) Menu language. S) Service diagnostics. B) Primary portal domain.
    D) Measure sequential read and write throughput on the root filesystem.
 
    INTERFACE LANGUAGE

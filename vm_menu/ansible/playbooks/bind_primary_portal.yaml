@@ -1,0 +1,22 @@
+---
+- name: Bind a public domain to the existing primary Bitrix portal
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Validate DNS routing, issue TLS certificate and activate the portal host
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "{{ playbook_dir }}/files/bind_primary_portal.py"
+          - "{{ pool_domain }}"
+          - "{{ pool_document_root }}"
+          - "{{ pool_email | default('') }}"
+          - "{{ (pool_www | default(false) | bool) | ternary('yes', 'no') }}"
+      register: portal_binding
+      changed_when: "'Configuration changed' in portal_binding.stdout"
+
+    - name: Show validation results
+      ansible.builtin.debug:
+        var: portal_binding.stdout_lines
