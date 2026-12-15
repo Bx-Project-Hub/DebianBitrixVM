@@ -1,0 +1,92 @@
+---
+- name: Installing Sphinx
+  apt:
+    name: "{{ sphinx_package | default('sphinxsearch') }}"
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+    policy_rc_d: 101
+
+- name: Ensuring Sphinx directories exist
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: sphinxsearch
+    group: sphinxsearch
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/sphinxsearch, mode: '0755' }
+    - { path: /etc/sphinxsearch/dicts, mode: '0755' }
+    - { path: /var/run/sphinxsearch, mode: '0755' }
+    - { path: /var/log/sphinxsearch, mode: '0755' }
+    - { path: /var/lib/sphinxsearch/data, mode: '0750' }
+
+- name: Inspect existing Sphinx configuration
+  ansible.builtin.stat:
+    path: /etc/sphinxsearch/sphinx.conf
+    checksum_algorithm: sha256
+  register: sphinx_existing_config
+
+- name: Install or migrate the bundled Sphinx configuration
+  ansible.builtin.copy:
+    src: sphinxsearch/sphinx.conf
+    dest: /etc/sphinxsearch/sphinx.conf
+    owner: root
+    group: sphinxsearch
+    mode: '0644'
+    backup: true
+    force: "{{ sphinx_existing_config.stat.checksum | default('') == sphinx_legacy_config_sha256 }}"
+  register: sphinx_config
+
+- name: Enabling Sphinx in /etc/default (for cron reindex)
+  lineinfile:
+    path: /etc/default/sphinxsearch
+    regexp: '^START='
+    line: 'START=yes'
+    create: yes
+
+- name: Creating systemd unit for Sphinx
+  copy:
+    dest: /etc/systemd/system/sphinxsearch.service
+    mode: '0644'
+    backup: true
+    content: |
+      [Unit]
+      Description=Sphinx full-text search daemon
+      After=network.target mysql.service
+      Wants=network.target
+
+      [Service]
+      Type=exec
+      User=sphinxsearch
+      Group=sphinxsearch
+      RuntimeDirectory=sphinxsearch
+      RuntimeDirectoryMode=0755
+      ExecStart=/usr/bin/searchd --nodetach --config /etc/sphinxsearch/sphinx.conf
+      Restart=on-failure
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+
+  register: sphinx_unit
+
+- name: Enable and start Sphinx
+  ansible.builtin.systemd_service:
+    name: "{{ sphinx_service_name }}"
+    enabled: true
+    daemon_reload: "{{ sphinx_unit.changed }}"
+    state: "{{ 'restarted' if sphinx_config.changed or sphinx_unit.changed else 'started' }}"
+
+- name: Verify that Sphinx responds using its configured listener
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/searchd
+      - --config
+      - /etc/sphinxsearch/sphinx.conf
+      - --status
+  register: sphinx_health
+  changed_when: false
+  until: sphinx_health.rc == 0 and 'uptime:' in sphinx_health.stdout
+  retries: 6
+  delay: 2

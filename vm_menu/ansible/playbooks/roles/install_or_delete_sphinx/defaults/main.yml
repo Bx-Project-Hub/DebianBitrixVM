@@ -1,2 +1,5 @@
 ---
-# defaults file for install_or_delete_sphinx
+sphinx_package: sphinxsearch
+sphinx_service_name: sphinxsearch
+# Hash of the default configuration shipped through v2.12.12.
+sphinx_legacy_config_sha256: b33663ba562c8bc2dc37e8cf5c4bc2c0ed4681cfc7a907bbc6f1219ae66884a5

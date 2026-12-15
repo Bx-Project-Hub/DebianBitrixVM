@@ -1,0 +1,22 @@
+---
+- name: Stopping and disabling the Sphinx service
+  systemd:
+    name: "{{ sphinx_service_name | default('sphinxsearch') }}"
+    state: stopped
+    enabled: no
+  ignore_errors: yes
+
+- name: Remove the systemd unit file
+  file:
+    path: /etc/systemd/system/sphinxsearch.service
+    state: absent
+
+- name: Deleting Sphinx package
+  apt:
+    name: "{{ sphinx_package | default('sphinxsearch') }}"
+    state: absent
+    purge: yes
+
+- name: Reload systemd to apply changes
+  systemd:
+    daemon_reload: yes

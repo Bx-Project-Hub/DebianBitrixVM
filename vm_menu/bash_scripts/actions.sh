@@ -308,12 +308,19 @@ action_install_or_delete_sphinx(){
     *) echo "$(t action.unknown_sphinx "${sphinx_action}")" >&2; return 1 ;;
   esac
 
+  local rc=0
   ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "sphinx_action=${sphinx_action} \
   sphinx_package=${BS_SPHINX_PACKAGE} \
-  sphinx_service_name=${BS_SPHINX_SERVICE_NAME}"
+  sphinx_service_name=${BS_SPHINX_SERVICE_NAME}" || rc=$?
 
-  press_any_key_to_return_menu;
+  if (( rc != 0 )); then
+      printf '\n   %s\n' "$(t sphinx.failed "$rc")" >&2
+  elif [[ "$sphinx_action" == INSTALL ]]; then
+      printf '\n   %s\n' "$(t sphinx.ready)"
+  fi
+  press_any_key_to_return_menu
+  return "$rc"
 }
 
 # Netdata: action = install | delete
