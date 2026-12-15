@@ -1,0 +1,24 @@
+---
+- name: Simulate the removal before changing packages
+  ansible.builtin.command:
+    argv: "{{ ['apt-get', '-s', 'remove', '--'] + apps_packages }}"
+  environment:
+    LC_ALL: C
+  register: apps_removal_plan
+  changed_when: false
+  check_mode: false
+
+- name: Reject removals that would affect other packages
+  ansible.builtin.assert:
+    that:
+      - apps_removal_plan.stdout_lines | select('match', '^Remv ') | map('split', ' ') | map(attribute='1') | map('regex_replace', ':[^:]+$', '') | difference(apps_packages) | length == 0
+    fail_msg: Removing the selected applications would remove other packages.
+
+- name: Remove only the selected applications
+  ansible.builtin.apt:
+    name: "{{ apps_packages }}"
+    state: absent
+
+- name: Report the requested removals
+  ansible.builtin.debug:
+    var: apps_packages

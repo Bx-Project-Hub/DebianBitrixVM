@@ -720,6 +720,11 @@ function addon_conversion_status() {
     fi
 }
 
+function package_has_apt_candidate() {
+    LC_ALL=C apt-cache policy "$1" 2>/dev/null |
+        awk '$1 == "Candidate:" && $2 != "(none)" {found=1} END {exit !found}'
+}
+
 function addon_package_group_status() {
     local item package installed=0 total=0 found
     local -a candidates
@@ -737,7 +742,7 @@ function addon_package_group_status() {
             total=$(( total + 1 ))
         else
             for package in "${candidates[@]}"; do
-                if apt-cache show "$package" 2>/dev/null | grep -q '^Package:'; then
+                if package_has_apt_candidate "$package"; then
                     total=$(( total + 1 ))
                     break
                 fi

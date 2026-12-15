@@ -1,0 +1,21 @@
+---
+- name: Install the selected applications
+  ansible.builtin.apt:
+    name: "{{ apps_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    fail_on_autoremove: true
+
+- name: Verify the installed application packages
+  ansible.builtin.command:
+    argv: "{{ ['dpkg-query', '-W', '-f=${db:Status-Status} ${Package} ${Version}\n'] + apps_packages }}"
+  register: apps_versions
+  changed_when: false
+  failed_when: >-
+    apps_versions.rc != 0 or
+    apps_versions.stdout_lines | select('match', '^installed ') | list | length != apps_packages | length
+
+- name: Show the verified package versions
+  ansible.builtin.debug:
+    var: apps_versions.stdout_lines

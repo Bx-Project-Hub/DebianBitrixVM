@@ -1,40 +1,12 @@
 ---
-# tasks file for install_or_delete_apps
+- name: Validate the requested application packages and action
+  ansible.builtin.assert:
+    that:
+      - apps_action in ['INSTALL', 'DELETE']
+      - apps_packages | type_debug == 'list'
+      - apps_packages | length > 0
+      - apps_packages | reject('match', '^[a-z0-9][a-z0-9+.-]*$') | list | length == 0
 
-- block:
-    - name: Checking that the package list is not empty
-      fail:
-        msg: "{{ apps_messages[menu_lang | default('ru')].nothing }}"
-      when: apps_packages | length == 0
-
-    - name: Installing applications from the Debian repository
-      apt:
-        name: "{{ apps_packages }}"
-        state: present
-        update_cache: yes
-
-    - name: Collecting versions of installed applications
-      command: dpkg-query -W -f='${Package} ${Version}\n' {{ apps_packages | join(' ') }}
-      register: apps_versions
-      changed_when: false
-      failed_when: false
-
-    - name: Showing what was installed
-      debug:
-        msg: "{{ apps_versions.stdout_lines | default([]) }}"
-
-  when: apps_action == 'INSTALL'
-
-- block:
-    - name: Removing applications
-      apt:
-        name: "{{ apps_packages }}"
-        state: absent
-        purge: yes
-        autoremove: yes
-
-    - name: Reporting the removal
-      debug:
-        msg: "{{ apps_messages[menu_lang | default('ru')].removed }}"
-
-  when: apps_action == 'DELETE'
+- name: Run only the requested application tasks
+  ansible.builtin.include_tasks:
+    file: "{{ 'install.yml' if apps_action == 'INSTALL' else 'delete.yml' }}"

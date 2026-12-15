@@ -412,57 +412,86 @@ action_install_or_delete_postgresql(){
 # Ставятся только пакеты, реально присутствующие в подключённых репозиториях
 # (в элементе списка допустимы альтернативы через «|»: "wkhtmltopdf|weasyprint").
 action_install_or_delete_apps(){
-  local apps_group="${1:-cms}"
-  local apps_action="${2:-install}"
-  local pb
-  pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_INSTALL_OR_DELETE_APPS}")
-
-  local -a items=()
+  local apps_group="${1:-cms}" apps_action="${2:-install}" item candidate selected
+  local -a items=() candidates=() packages=() missing=()
+  local -A shared=()
   case "$apps_group" in
     cms) items=("${BS_APPS_BITRIX_CMS[@]}") ;;
     b24) items=("${BS_APPS_BITRIX24[@]}") ;;
-    *) echo "$(t apps.unknown_group "${apps_group}")" >&2; return 1 ;;
+    *) printf '%s\n' "$(t apps.unknown_group "$apps_group")" >&2; return 1 ;;
   esac
 
-  local -a packages=()
-  local -a candidates=()
-  local item candidate
+  # Общие для CMS и CRM пакеты управляются удалением из группы CMS.
+  if [[ "$apps_action" == delete ]]; then
+    for item in "${BS_APPS_BITRIX_CMS[@]}"; do
+      IFS='|' read -r -a candidates <<< "$item"
+      for candidate in "${candidates[@]}"; do shared["$candidate"]=1; done
+    done
+    if [[ "$apps_group" == cms ]]; then
+      for item in "${BS_APPS_BITRIX24[@]}"; do
+        IFS='|' read -r -a candidates <<< "$item"
+        for candidate in "${candidates[@]}"; do
+          if [[ -z "${shared[$candidate]:-}" ]] && package_is_installed "$candidate"; then
+            printf '\n   %s\n' "$(t apps.shared_in_use)"
+            press_any_key_to_return_menu
+            return 0
+          fi
+        done
+      done
+    fi
+  fi
+
   for item in "${items[@]}"; do
     IFS='|' read -r -a candidates <<< "$item"
+    selected=""
     for candidate in "${candidates[@]}"; do
-      # apt-cache show печатает карточку пакета только если он есть в репозиториях
-      if apt-cache show "$candidate" 2>/dev/null | grep -q '^Package:'; then
-        packages+=("$candidate")
-        break
+      if package_is_installed "$candidate"; then
+        if [[ "$apps_action" == install ]]; then
+          selected="$candidate"
+          break
+        elif [[ "$apps_group" == cms || -z "${shared[$candidate]:-}" ]]; then
+          packages+=("$candidate")
+        fi
       fi
-      # при удалении помним и недоступные варианты — apt их просто пропустит
-      [ "$apps_action" = "delete" ] && packages+=("$candidate")
     done
+    if [[ "$apps_action" == install ]]; then
+      if [[ -z "$selected" ]]; then
+        for candidate in "${candidates[@]}"; do
+          if package_has_apt_candidate "$candidate"; then
+            selected="$candidate"
+            break
+          fi
+        done
+      fi
+      if [[ -n "$selected" ]]; then packages+=("$selected"); else missing+=("$item"); fi
+    fi
   done
 
-  if ((${#packages[@]} == 0)); then
-    echo ""
-    echo "   $(t apps.nothing_found)"
+  if (( ${#missing[@]} )); then
+    printf '\n   %s\n' "$(t apps.unavailable "${missing[*]}")"
+  fi
+  if (( ${#packages[@]} == 0 )); then
+    if [[ "$apps_action" == delete ]]; then
+      printf '\n   %s\n' "$(t apps.nothing_to_remove)"
+      press_any_key_to_return_menu
+      return 0
+    fi
+    printf '\n   %s\n' "$(t apps.nothing_found)"
     press_any_key_to_return_menu
     return 1
   fi
 
-  local json_packages="" p
-  for p in "${packages[@]}"; do
-    json_packages+="\"${p}\","
-  done
-  json_packages="[${json_packages%,}]"
-
-  local apps_action_upper="INSTALL"
-  [ "$apps_action" = "delete" ] && apps_action_upper="DELETE"
-
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
-  -e "{\"apps_packages\": ${json_packages}, \
-\"apps_action\": \"${apps_action_upper}\", \
-\"apps_group\": \"${apps_group}\", \
-\"menu_lang\": \"${BS_MENU_LANG_CURRENT:-ru}\"}"
-
-  press_any_key_to_return_menu;
+  local pb extra_vars rc=0
+  pb="$(realpath "$dir/$BS_PATH_ANSIBLE_PLAYBOOKS/$BS_ANSIBLE_PB_INSTALL_OR_DELETE_APPS")" || return 1
+  extra_vars="$(jq -cn --arg action "${apps_action^^}" --args       '{apps_packages:$ARGS.positional,apps_action:$action}' "${packages[@]}")" || return 1
+  ansible-playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || rc=$?
+  if (( rc != 0 )); then
+    printf '\n   %s\n' "$(t apps.failed "$rc")" >&2
+  elif [[ "$apps_action" == install ]]; then
+    printf '\n   %s\n' "$(t apps.verified "${packages[*]}")"
+  fi
+  press_any_key_to_return_menu
+  return "$rc"
 }
 
 # memcached + PHP-расширение memcached: action = install | delete
