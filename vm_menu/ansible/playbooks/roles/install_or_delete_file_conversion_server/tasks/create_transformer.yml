@@ -22,3 +22,12 @@
 # Configure worker service
 - name: Configure worker service
   include_tasks: configure_transformer_worker.yml
+
+
+- name: Verify LibreOffice is executable
+  ansible.builtin.command:
+    argv:
+      - "{{ bx_transformer_libreoffice_path }}"
+      - --headless
+      - --version
+  changed_when: false

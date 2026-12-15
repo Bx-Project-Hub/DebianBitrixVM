@@ -149,14 +149,14 @@ menu_install_extensions(){
     clear
 
     echo -e "\n   $(t ext.title)\n"
-    echo "     1) $(t ext.sphinx "${BS_SPHINX_PACKAGE}")"
-    echo "     2) $(t ext.converter)"
-    echo "     3) $(t ext.netdata)"
-    echo "     4) $(t ext.postgres)"
-    echo "     5) $(t ext.restore)"
-    echo "     6) $(t ext.apps_cms)"
-    echo "     7) $(t ext.apps_b24)"
-    echo "     8) $(t ext.memcached)"
+    printf '     1) %s  [%s]\n' "$(t ext.sphinx "$BS_SPHINX_PACKAGE")" "$(addon_service_status "$BS_SPHINX_SERVICE_NAME" "$BS_SPHINX_PACKAGE")"
+    printf '     2) %s  [%s]\n' "$(t ext.converter)" "$(addon_conversion_status)"
+    printf '     3) %s  [%s]\n' "$(t ext.netdata)" "$(addon_service_status netdata netdata)"
+    printf '     4) %s  [%s]\n' "$(t ext.postgres)" "$(addon_service_status postgresql postgresql)"
+    printf '     5) %s  [%s]\n' "$(t ext.restore)" "$(addon_restore_status)"
+    printf '     6) %s  [%s]\n' "$(t ext.apps_cms)" "$(addon_package_group_status "${BS_APPS_BITRIX_CMS[@]}")"
+    printf '     7) %s  [%s]\n' "$(t ext.apps_b24)" "$(addon_package_group_status "${BS_APPS_BITRIX24[@]}")"
+    printf '     8) %s  [%s]\n' "$(t ext.memcached)" "$(addon_memcached_status)"
     echo "     0) $(t common.back_main)"
     echo ""
     echo -n "   $(t common.enter_command) "
@@ -717,6 +717,12 @@ function install_file_conversion_server() {
     domain="$SELECTED_SITE"
     full_path_site="${BS_PATH_SITES}/${domain}"
 
+    local converter_portal_url="http://$domain" bound_domain
+    if [[ "$domain" == "$BS_DEFAULT_SITE_NAME" ]] &&
+        bound_domain="$(get_primary_portal_domain)" && [[ -n "$bound_domain" ]]; then
+        converter_portal_url="https://$bound_domain"
+    fi
+
     local action_label
     case "$action" in
         install) action_label="$(t conv.action_install)" ;;
@@ -729,7 +735,7 @@ function install_file_conversion_server() {
         return
     fi
 
-    action_install_or_delete_file_conversion_server "$action"
+    action_install_or_delete_file_conversion_server "$action" "$converter_portal_url"
 }
 
 # Приложения из стандартного репозитория: группа cms (CMS Bitrix) или b24 (CRM/Битрикс24)

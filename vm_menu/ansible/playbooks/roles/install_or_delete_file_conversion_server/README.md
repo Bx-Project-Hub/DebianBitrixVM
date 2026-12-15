@@ -1,38 +1,7 @@
-Role Name
-=========
+# Manage the file conversion server
 
-A brief description of the role goes here.
+Entry point: `install_or_delete_file_conversion_server.yaml`, called from the add-ons menu. Set `file_conversion_server_action` to `INSTALL` or `DELETE`.
 
-Requirements
-------------
+The installation configures Erlang and RabbitMQ, LibreOffice, FFmpeg and the Transformer worker. It configures the portal with its public URL when the default site has a bound domain, and uses the local RabbitMQ broker. The role reuses the portal’s existing broker credentials and runs temporary PHP scripts outside the site document root. Removal stops and removes the worker and RabbitMQ and cleans up the associated portal configuration.
 
-Any pre-requisites that may not be covered by Ansible itself or the role should be mentioned here. For instance, if the role uses the EC2 module, it may be a good idea to mention in this section that the boto package is required.
-
-Role Variables
---------------
-
-A description of the settable variables for this role should go here, including any variables that are in defaults/main.yml, vars/main.yml, and any variables that can/should be set via parameters to the role. Any variables that are read from other roles and/or the global scope (ie. hostvars, group vars, etc.) should be mentioned here as well.
-
-Dependencies
-------------
-
-A list of other roles hosted on Galaxy should go here, plus any details in regards to parameters that may need to be set for other roles, or variables that are used from other roles.
-
-Example Playbook
-----------------
-
-Including an example of how to use your role (for instance, with variables passed in as parameters) is always nice for users too:
-
-    - hosts: servers
-      roles:
-         - { role: username.rolename, x: 42 }
-
-License
--------
-
-BSD
-
-Author Information
-------------------
-
-An optional section for the role authors to include contact information, or a website (HTML is not allowed).
+Check the add-on status in menu `8`, then submit a small conversion from the portal to confirm the full path works. A portal without the Bitrix module leaves the worker stopped until the module becomes available.

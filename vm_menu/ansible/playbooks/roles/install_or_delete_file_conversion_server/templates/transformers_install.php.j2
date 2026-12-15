@@ -1,18 +1,15 @@
-<?
+<?php
 
-if(!isset($argv[0]) || empty($argv[0]))
-{
-	die(json_encode(['error' => 'for console only']));
+if (PHP_SAPI !== 'cli') {
+    exit(1);
 }
 
-$address = "{{ domain }}";
-$docroot = "{{ full_path_site }}";
-$redis_address = "{{ domain }}";
-$redis_user = "{{ bx_transformer_rabbitmq_user }}";
-$redis_password = "{{ bx_transformer_rabbitmq_password }}";
-$libre_path = "{{ bx_transformer_libreoffice_path }}";
-$domains = '[{% for domain in bx_transformer_domains %}"{{ domain }}"{% if not loop.last %},{% endif %}{% endfor %}]';
-
+$docroot = base64_decode('{{ full_path_site | b64encode }}');
+$portalUrl = base64_decode('{{ transformer_portal_url | default('http://' ~ domain) | b64encode }}');
+$brokerUser = base64_decode('{{ bx_transformer_rabbitmq_user | b64encode }}');
+$brokerPassword = base64_decode('{{ bx_transformer_rabbitmq_password | b64encode }}');
+$libreOfficePath = base64_decode('{{ bx_transformer_libreoffice_path | b64encode }}');
+$allowedDomains = base64_decode('{{ bx_transformer_domains | to_json | b64encode }}');
 
 define('NO_KEEP_STATISTIC', 'Y');
 define('NO_AGENT_STATISTIC','Y');
@@ -24,7 +21,8 @@ $_SERVER['DOCUMENT_ROOT'] = $docroot;
 
 if(!file_exists($_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php'))
 {
-	die(json_encode(['error' => 'Bitrix core not found']));
+	fwrite(STDERR, 'Bitrix core not found');
+	exit(1);
 }
 /** @noinspection PhpIncludeInspection */
 require_once($_SERVER['DOCUMENT_ROOT'].'/bitrix/modules/main/include/prolog_before.php');
@@ -46,16 +44,14 @@ if(!\Bitrix\Main\ModuleManager::isModuleInstalled('transformer'))
 	else
 	{
 		$result['error'] = 'Could not install module transformer';
-		return \Bitrix\Main\Web\Json::encode($result);
+		fwrite(STDERR, $result['error']);
+		exit(1);
 	}
 }
 else
 {
 	$result['result'][] = 'Module transformer was installed before';
 }
-
-\Bitrix\Main\Config\Option::set('transformer', 'portal_url', 'http://'.$address);
-\Bitrix\Main\Config\Option::set('transformer', 'transformer_controller_url', 'http://'.$address.'/bitrix/tools/transformercontroller/add_queue.php');
 
 if(!\Bitrix\Main\ModuleManager::isModuleInstalled('transformercontroller'))
 {
@@ -73,29 +69,36 @@ if(!\Bitrix\Main\ModuleManager::isModuleInstalled('transformercontroller'))
 	else
 	{
 		$result['error'] = 'Could not install module transformercontroller';
-		return \Bitrix\Main\Web\Json::encode($result);
+		fwrite(STDERR, $result['error']);
+		exit(1);
 	}
 }
 else
 {
 	$result['result'][] = 'Module transformercontroller was installed before';
 }
-\Bitrix\Main\Config\Option::set('transformercontroller', 'login', $redis_user);
-\Bitrix\Main\Config\Option::set('transformercontroller', 'password', $redis_password);
-\Bitrix\Main\Config\Option::set('transformercontroller', 'host', $address);
-\Bitrix\Main\Config\Option::set('transformercontroller', 'port', 5672);
-\Bitrix\Main\Config\Option::set('transformercontroller', 'vhost', '/');
-\Bitrix\Main\Config\Option::set('transformercontroller', 'libreoffice_path', $libre_path);
-\Bitrix\Main\Config\Option::set('transformercontroller', 'allowed_domains', $domains);
-
-$result['result'][] = 'Module transformercontroller configured';
-
-$result['rabbitMqCredentials'] = [
-	'login' => \Bitrix\Main\Config\Option::get('transformercontroller', 'login'),
-	'password' => \Bitrix\Main\Config\Option::get('transformercontroller', 'password'),
-	'host' => \Bitrix\Main\Config\Option::get('transformercontroller', 'host'),
-	'port' => \Bitrix\Main\Config\Option::get('transformercontroller', 'port'),
-	'vhost' => \Bitrix\Main\Config\Option::get('transformercontroller', 'vhost'),
+$options = [
+    'transformer' => [
+        'portal_url' => $portalUrl,
+        'transformer_controller_url' => $portalUrl . '/bitrix/tools/transformercontroller/add_queue.php',
+    ],
+    'transformercontroller' => [
+        'login' => $brokerUser,
+        'password' => $brokerPassword,
+        'host' => '127.0.0.1',
+        'port' => '5672',
+        'vhost' => '/',
+        'libreoffice_path' => $libreOfficePath,
+        'allowed_domains' => $allowedDomains,
+    ],
 ];
-
-die(\Bitrix\Main\Web\Json::encode($result));
+$changed = false;
+foreach ($options as $module => $values) {
+    foreach ($values as $name => $value) {
+        if (\Bitrix\Main\Config\Option::get($module, $name, '') !== $value) {
+            \Bitrix\Main\Config\Option::set($module, $name, $value);
+            $changed = true;
+        }
+    }
+}
+echo "\nBITRIXVM_TRANSFORMER:", $changed ? 'changed' : 'unchanged', "\n";

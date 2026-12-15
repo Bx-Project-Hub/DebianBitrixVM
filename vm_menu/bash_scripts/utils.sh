@@ -688,6 +688,91 @@ function get_push_server_version() {
     awk -F'"' '/"version"/{print $4; exit}' "$f" 2>/dev/null
 }
 
+function package_is_installed() {
+    [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" == installed ]]
+}
+
+function addon_service_status() {
+    local state load
+    load="$(systemctl show -p LoadState --value "$1.service" 2>/dev/null)" || true
+    if [[ -z "$load" || "$load" == not-found ]]; then
+        if [[ -n "${2:-}" ]] && package_is_installed "$2"; then
+            t ext.status_partial
+        else
+            t ext.status_absent
+        fi
+        return
+    fi
+    state="$(get_service_state "$1")"
+    t ext.status_service "$state"
+}
+
+function addon_conversion_status() {
+    local worker broker
+    worker="$(systemctl show -p LoadState --value transformer.service 2>/dev/null)" || true
+    broker="$(systemctl show -p LoadState --value rabbitmq-server.service 2>/dev/null)" || true
+    if [[ -z "$worker" || "$worker" == not-found ]]; then
+        if [[ -n "$broker" && "$broker" != not-found ]]; then t ext.status_partial; else t ext.status_absent; fi
+    elif [[ -z "$broker" || "$broker" == not-found || ! -x /usr/bin/libreoffice ]]; then
+        t ext.status_partial
+    else
+        t ext.status_conversion "$(get_service_state transformer)" "$(get_service_state rabbitmq-server)"
+    fi
+}
+
+function addon_package_group_status() {
+    local item package installed=0 total=0 found
+    local -a candidates
+    for item in "$@"; do
+        IFS='|' read -r -a candidates <<< "$item"
+        found=0
+        for package in "${candidates[@]}"; do
+            if package_is_installed "$package"; then
+                found=1
+                break
+            fi
+        done
+        installed=$(( installed + found ))
+        if (( found )); then
+            total=$(( total + 1 ))
+        else
+            for package in "${candidates[@]}"; do
+                if apt-cache show "$package" 2>/dev/null | grep -q '^Package:'; then
+                    total=$(( total + 1 ))
+                    break
+                fi
+            done
+        fi
+    done
+    if (( installed == 0 )); then
+        t ext.status_absent
+    elif (( installed == total )); then
+        t ext.status_installed
+    else
+        t ext.status_packages "$installed" "$total"
+    fi
+}
+
+function addon_restore_status() {
+    local site count=0
+    local -a SITES_LIST=()
+    get_sites_array
+    for site in "${SITES_LIST[@]}"; do
+        if [[ -f "$BS_PATH_SITES/$site/restore.php" ]]; then
+            count=$(( count + 1 ))
+        fi
+    done
+    if (( count )); then t ext.status_restore "$count"; else t ext.status_absent; fi
+}
+
+function addon_memcached_status() {
+    if package_is_installed memcached && ! php -m 2>/dev/null | grep -ixq memcached; then
+        t ext.status_partial
+    else
+        addon_service_status memcached memcached
+    fi
+}
+
 # Дополнения BitrixVM с установленными unit-файлами systemd.
 function get_installed_addon_units() {
     local units

@@ -1,9 +1,10 @@
 ---
-# tasks file for install_or_delete_file_conversion_server
-- name: Create transformer
-  include_tasks: create_transformer.yml
-  when: file_conversion_server_action == 'INSTALL'
+- name: Validate the requested conversion action
+  ansible.builtin.assert:
+    that:
+      - file_conversion_server_action | default('') in ['INSTALL', 'DELETE']
+    fail_msg: Set file_conversion_server_action to INSTALL or DELETE.
 
-- name: Remove transformer
-  include_tasks: remove_transformer.yml
-  when: file_conversion_server_action == 'DELETE'
+- name: Run only the requested conversion tasks
+  ansible.builtin.include_tasks:
+    file: "{{ 'create_transformer.yml' if file_conversion_server_action == 'INSTALL' else 'remove_transformer.yml' }}"

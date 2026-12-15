@@ -1,50 +1,49 @@
 ---
-- name: Create main temporary directory
-  file:
-    path: "{{ bx_transformer_cache_directory }}"
+- name: Create a private directory outside the web root
+  ansible.builtin.tempfile:
+    path: /tmp
     state: directory
-    mode: '0750'
-    owner: "{{ bx_transformer_bx_ansible_owner }}"
-    group: "{{ bx_transformer_bx_ansible_group }}"
-
-- name: Get the current timestamp
-  set_fact:
-    current_time: "{{ ansible_date_time.year }}{{ ansible_date_time.month }}{{ ansible_date_time.day }}{{ ansible_date_time.hour }}{{ ansible_date_time.minute }}{{ ansible_date_time.second }}"
-
-- name: Generate a random string
-  set_fact:
-    # Встроенный lookup 'password' с /dev/null даёт случайную строку и не пишет файл.
-    # Так не зависим от коллекции community.general (random_string).
-    random_str: "{{ lookup('password', '/dev/null length=4 chars=ascii_lowercase') }}"
-
-- name: Combine timestamp and random string to create unique id
-  set_fact:
-    bx_unique_id: "{{ current_time }}-{{ random_str }}"
-
-- name: Create site directory
-  file:
-    path: "{{ bx_transformer_cache_directory }}/{{ domain }}-{{ bx_unique_id }}"
-    state: directory
-    mode: '0750'
-    owner: "{{ bx_transformer_bx_ansible_owner }}"
-    group: "{{ bx_transformer_bx_ansible_group }}"
-
-- name: Create php-script
-  template:
-    src: "{{ php_script }}.j2"
-    dest: "{{ bx_transformer_cache_directory }}/{{ domain }}-{{ bx_unique_id }}/{{ php_script }}"
-    owner: "{{ bx_transformer_bx_ansible_owner }}"
-    group: "{{ bx_transformer_bx_ansible_group }}"
-    mode: '0640'
-
-- name: Run php-script
-  command: php -f "{{ bx_transformer_cache_directory }}/{{ domain }}-{{ bx_unique_id }}/{{ php_script }}"
-  become: true
-  become_method: su
-  become_user: "{{ bx_transformer_bx_ansible_executer }}"
+    prefix: bitrixvm-transformer.
+  register: transformer_php_dir
   changed_when: false
 
-- name: Delete temporary directory
-  file:
-    path: "{{ bx_transformer_cache_directory }}/{{ domain }}-{{ bx_unique_id }}"
-    state: absent
+- name: Run the portal setup script
+  block:
+    - name: Give the site user access to the private directory
+      ansible.builtin.file:
+        path: "{{ transformer_php_dir.path }}"
+        owner: "{{ bx_transformer_bx_ansible_owner }}"
+        group: "{{ bx_transformer_bx_ansible_group }}"
+        mode: '0700'
+      changed_when: false
+
+    - name: Render the PHP script
+      ansible.builtin.template:
+        src: "{{ php_script }}.j2"
+        dest: "{{ transformer_php_dir.path }}/{{ php_script }}"
+        owner: "{{ bx_transformer_bx_ansible_owner }}"
+        group: "{{ bx_transformer_bx_ansible_group }}"
+        mode: '0600'
+      no_log: true
+      changed_when: false
+
+    - name: Execute the PHP script as the site user
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ bx_transformer_bx_ansible_executer }}"
+          - --
+          - php
+          - -f
+          - "{{ transformer_php_dir.path }}/{{ php_script }}"
+      register: transformer_php_result
+      no_log: true
+      changed_when: false
+
+  always:
+    - name: Remove the private directory
+      ansible.builtin.file:
+        path: "{{ transformer_php_dir.path }}"
+        state: absent
+      changed_when: false

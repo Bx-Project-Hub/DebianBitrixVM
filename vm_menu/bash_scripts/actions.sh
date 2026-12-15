@@ -347,6 +347,8 @@ action_install_or_delete_netdata(){
 # Переменные: domain, full_path_site
 action_install_or_delete_file_conversion_server(){
   local file_conversion_server_action="${1:-}"
+  local portal_url="${2:-http://$domain}" portal_host converted_rc=0
+  portal_host="${portal_url#*://}"
   local pb
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_INSTALL_OR_DELETE_FILE_CONVERSION_SERVER}")
 
@@ -356,22 +358,30 @@ action_install_or_delete_file_conversion_server(){
     *) echo "$(t action.unknown_conv "${file_conversion_server_action}")" >&2; return 1 ;;
   esac
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
-  -e "file_conversion_server_action=${file_conversion_server_action} \
-  domain=${domain} \
-  full_path_site=${full_path_site} \
-  cluster_web_server='' \
-  bx_transformer_bx_ansible_owner=${BS_USER_SERVER_SITES} \
-  bx_transformer_bx_ansible_group=${BS_GROUP_USER_SERVER_SITES} \
-  bx_transformer_bx_ansible_executer=${BS_USER_SERVER_SITES} \
-  bx_transformer_cache_directory=${BS_TRANSFORMER_CACHE_DIR} \
-  bx_transformer_rabbitmq_user=${BS_TRANSFORMER_RABBITMQ_USER} \
-  bx_transformer_libreoffice_path=/usr/bin/libreoffice \
-  bx_transformer_domains=[\"${domain}\"] \
-  user_server_sites=${BS_USER_SERVER_SITES} \
-  service_apache_name=${BS_SERVICE_APACHE_NAME}"
+  local extra_vars
+  extra_vars="$(jq -cn \
+    --arg action "$file_conversion_server_action" --arg domain "$domain" \
+    --arg portal_url "$portal_url" --arg portal_host "$portal_host" \
+    --arg root "$full_path_site" --arg owner "$BS_USER_SERVER_SITES" \
+    --arg group "$BS_GROUP_USER_SERVER_SITES" --arg broker_user "$BS_TRANSFORMER_RABBITMQ_USER" \
+    --arg apache "$BS_SERVICE_APACHE_NAME" \
+    '{file_conversion_server_action:$action, domain:$domain, transformer_portal_url:$portal_url,
+      full_path_site:$root, bx_transformer_bx_ansible_owner:$owner, bx_transformer_bx_ansible_group:$group,
+      bx_transformer_bx_ansible_executer:$owner, bx_transformer_rabbitmq_user:$broker_user,
+      bx_transformer_domains:[$portal_host], user_server_sites:$owner, service_apache_name:$apache}')" || return 1
+  ansible-playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || converted_rc=$?
 
-  press_any_key_to_return_menu;
+  if (( converted_rc != 0 )); then
+      printf '\n   %s\n' "$(t conv.failed "$converted_rc")" >&2
+  elif [[ "$file_conversion_server_action" == INSTALL ]]; then
+      if [[ "$(get_service_state transformer)" == active ]]; then
+          printf '\n   %s\n' "$(t conv.ready)"
+      else
+          printf '\n   %s\n' "$(t conv.pending)"
+      fi
+  fi
+  press_any_key_to_return_menu
+  return "$converted_rc"
 }
 
 # PostgreSQL: action = install | delete

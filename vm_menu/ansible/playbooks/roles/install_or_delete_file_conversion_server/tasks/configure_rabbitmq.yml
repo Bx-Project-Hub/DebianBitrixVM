@@ -12,6 +12,7 @@
     mode: '0644'
     owner: rabbitmq
     group: rabbitmq
+  register: transformer_rabbitmq_config
 
 - name: Configure rabbitmq environment
   template:
@@ -20,76 +21,85 @@
     mode: '0644'
     owner: rabbitmq
     group: rabbitmq
+  register: transformer_rabbitmq_env
 
-- name: Enabled rabbitmq-server
-  service:
+- name: Start RabbitMQ and apply configuration changes
+  ansible.builtin.systemd_service:
     name: rabbitmq-server
-    state: started
+    state: "{{ 'restarted' if transformer_rabbitmq_config.changed or transformer_rabbitmq_env.changed else 'started' }}"
     enabled: true
 
-- name: Restart rabbitmq-server
-  service:
-    name: rabbitmq-server
-    state: restarted
+- name: Verify the RabbitMQ node responds
+  ansible.builtin.command: rabbitmq-diagnostics -q ping
+  register: transformer_rabbitmq_ping
+  until: transformer_rabbitmq_ping.rc == 0
+  retries: 5
+  delay: 2
+  changed_when: false
 
-# Модули community.rabbitmq требуют отдельной коллекции, которой нет в базовой
-# поставке Debian. Используем штатные rabbitmq-plugins / rabbitmqctl.
-- name: Enable rabbitmq_management plugin
-  command: rabbitmq-plugins enable rabbitmq_management
-  register: rabbitmq_plugins_enable
-  changed_when: "'already' not in (rabbitmq_plugins_enable.stdout | lower)"
+- name: Ensure the RabbitMQ plugin registry exists
+  ansible.builtin.copy:
+    content: "[].\n"
+    dest: /etc/rabbitmq/enabled_plugins
+    force: false
+    owner: rabbitmq
+    group: rabbitmq
+    mode: '0640'
 
-# - name: Create user root
-#  community.rabbitmq.rabbitmq_user:
-#    user: root
-#    password: "{{ bx_transformer_rabbitmq_root_password }}"
-#    vhost: /
-#    configure_priv: .*
-#    read_priv: .*
-#    write_priv: .*
-#    force: true
-#    update_password: always
-#    login_host: 127.0.0.1
-#    login_user: guest
-#    login_password: guest
+- name: Give the RabbitMQ service access to its plugin registry
+  ansible.builtin.file:
+    path: /etc/rabbitmq/enabled_plugins
+    owner: rabbitmq
+    group: rabbitmq
+    mode: '0640'
 
-- name: Create or update user for bitrix
-  shell: |
-    set -e
-    if rabbitmqctl list_users | awk '{print $1}' | grep -qx "{{ bx_transformer_rabbitmq_user }}"; then
-      rabbitmqctl change_password "{{ bx_transformer_rabbitmq_user }}" "{{ bx_transformer_rabbitmq_password }}"
-    else
-      rabbitmqctl add_user "{{ bx_transformer_rabbitmq_user }}" "{{ bx_transformer_rabbitmq_password }}"
+- name: Ensure the management plugin is enabled for RabbitMQ
+  ansible.builtin.shell: |
+    set -eu
+    enabled="$(runuser -u rabbitmq -- rabbitmq-plugins list -e -m)"
+    if ! printf '%s\n' "$enabled" | grep -Fxq rabbitmq_management; then
+      runuser -u rabbitmq -- rabbitmq-plugins enable rabbitmq_management
+      printf 'management plugin enabled\n'
     fi
-    rabbitmqctl set_user_tags "{{ bx_transformer_rabbitmq_user }}" administrator
-    rabbitmqctl set_permissions -p / "{{ bx_transformer_rabbitmq_user }}" ".*" ".*" ".*"
-  no_log: true
-  changed_when: true
+  register: rabbitmq_plugins_enable
+  changed_when: "'management plugin enabled' in rabbitmq_plugins_enable.stdout"
 
-# - name: Delete guest
-#  community.rabbitmq.rabbitmq_user:
-#    user: guest
-#    state: absent
+- name: Verify or provision the RabbitMQ account without rotating valid credentials
+  ansible.builtin.shell: |
+    set -eu
+    if rabbitmqctl -q authenticate_user "$BROKER_USER" "$BROKER_PASSWORD" >/dev/null 2>&1; then
+      exit 0
+    fi
+    if rabbitmqctl -q list_users | awk '{print $1}' | grep -Fxq -- "$BROKER_USER"; then
+      rabbitmqctl change_password "$BROKER_USER" "$BROKER_PASSWORD"
+    else
+      rabbitmqctl add_user "$BROKER_USER" "$BROKER_PASSWORD"
+    fi
+    rabbitmqctl set_permissions -p / "$BROKER_USER" ".*" ".*" ".*"
+    printf 'account updated\n'
+  environment:
+    BROKER_USER: "{{ bx_transformer_rabbitmq_user }}"
+    BROKER_PASSWORD: "{{ bx_transformer_rabbitmq_password }}"
+  register: transformer_rabbitmq_account
+  changed_when: "'account updated' in transformer_rabbitmq_account.stdout"
+  no_log: true
 
 - name: Determine PHP version
   command: php -r "echo PHP_VERSION;"
   register: php_version_output
+  changed_when: false
 
 - name: Set PHP version fact
   set_fact:
     php_version: "{{ php_version_output.stdout.split('.')[0] }}.{{ php_version_output.stdout.split('.')[1] }}"
 
-- name: Install php package
-  apt:
+- name: Install the PHP AMQP extension
+  ansible.builtin.apt:
     name: "php{{ php_version }}-amqp"
     state: present
+  register: transformer_php_amqp
 
-- name: Restart apache service
-  service:
+- name: Apply the PHP extension if the package changed
+  ansible.builtin.systemd_service:
     name: "{{ service_apache_name }}"
-    state: restarted
-
-#- name: Restart php-fpm service
-#  service:
-#    name: "php{{ php_version }}-fpm"
-#    state: restarted
+    state: "{{ 'restarted' if transformer_php_amqp.changed else 'started' }}"
