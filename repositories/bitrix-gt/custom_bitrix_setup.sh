@@ -16,9 +16,13 @@
 
 cat > /root/run.sh <<\END
 
-set -x
-# Без интерактивных вопросов debconf/apt (установка идёт в неинтерактивном режиме)
-export DEBIAN_FRONTEND="noninteractive"
+set +x
+export DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1
+unset UCF_FORCE_CONFFNEW
+
+install_apt() {
+    apt-get -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold "$@"
+}
 
 ###################################################################
 # Вендорные файлы проекта
@@ -65,22 +69,6 @@ vendor_get() {  # vendor_get <путь внутри vendor> <куда полож
         curl -fsSL -o "$dest" "${BS_VENDOR_RAW_BASE}/${rel}"
     fi
 }
-
-LOG_PIPE=/tmp/log.pipe
-
-if [[ -p "$LOG_PIPE" ]]; then
-    echo "Очередь уже существует: $LOG_PIPE"
-else
-    echo "Создаём очередь: $LOG_PIPE"
-    mkfifo "$LOG_PIPE"
-fi
-
-LOG_FILE=/root/recipe.log
-touch ${LOG_FILE}
-chmod 600 ${LOG_FILE}
-tee < ${LOG_PIPE} ${LOG_FILE} &
-exec > ${LOG_PIPE}
-exec 2> ${LOG_PIPE}
 
 ###################################################################
 # Параметры окружения
@@ -164,7 +152,7 @@ function Message {
 }
 
 function UpdateSoftwareList {
-    apt-get update -qq || InstallationFailed
+    install_apt update -qq || InstallationFailed
 }
 
 function GenerateMysqlRootPassword {
@@ -178,7 +166,7 @@ function GenerateMysqlRootPassword {
 }
 
 function installMySQLRepository {
-    apt-get install -y curl ca-certificates lsb-release gnupg2 || InstallationFailed
+    install_apt install -y curl ca-certificates lsb-release gnupg2 || InstallationFailed
 
     # Ключи Oracle: держим оба (2023 — действующий, 2025 — новый)
     vendor_get keys/RPM-GPG-KEY-mysql-2023 /etc/apt/trusted.gpg.d/RPM-GPG-KEY-mysql-2023.asc || InstallationFailed
@@ -536,7 +524,7 @@ function MySQLSecureInstallation {
 }
 
 function installMySQL8 {
-    apt-get install -y pwgen curl wget || InstallationFailed
+    install_apt install -y pwgen curl wget || InstallationFailed
     Message "Установка MySQL ${MYSQL_VERSION} из репозитория Oracle APT (${MYSQL_COMPONENT})...\n"
     GenerateMysqlRootPassword
 
@@ -552,7 +540,7 @@ function installMySQL8 {
     installMySQLRepository
 
     # Установка сервера MySQL
-    apt-get install -qq -y mysql-server || InstallationFailed
+    install_apt install -qq -y mysql-server || InstallationFailed
 
     # Настройка
     SetRecommendedSettingsMySQL
@@ -565,12 +553,12 @@ function installMySQL8 {
 # Установка Percona Server for MySQL 8.4 LTS (альтернатива Oracle MySQL)
 ###################################################################
 function installPerconaRepository {
-    apt-get install -y curl ca-certificates gnupg2 || InstallationFailed
+    install_apt install -y curl ca-certificates gnupg2 || InstallationFailed
 
     # percona-release содержит актуальный ключ /usr/share/keyrings/percona-keyring.gpg
     local pc_deb="/tmp/percona-release_latest.deb"
     vendor_get keys/percona-release_latest.generic_all.deb "$pc_deb" || InstallationFailed
-    dpkg -i "$pc_deb" || apt-get install -f -y || InstallationFailed
+    dpkg --force-confold -i "$pc_deb" || install_apt install -f -y || InstallationFailed
     rm -f "$pc_deb"
 
     if [ ! -s /usr/share/keyrings/percona-keyring.gpg ]; then
@@ -592,7 +580,7 @@ EOF
 }
 
 function installPerconaServer {
-    apt-get install -y pwgen curl wget ca-certificates debconf-utils || InstallationFailed
+    install_apt install -y pwgen curl wget ca-certificates debconf-utils || InstallationFailed
     Message "Установка Percona Server 8.4 LTS (репозиторий ${PERCONA_SERVER_REPO})...\n"
     GenerateMysqlRootPassword
 
@@ -603,7 +591,7 @@ function installPerconaServer {
 
     installPerconaRepository
 
-    DEBIAN_FRONTEND=noninteractive apt-get install -qq -y percona-server-server || InstallationFailed
+    DEBIAN_FRONTEND=noninteractive install_apt install -qq -y percona-server-server || InstallationFailed
 
     # Если root остался на socket-авторизации или без пароля — задаём пароль из .my.cnf
     if ! mysql --defaults-file=/root/.my.cnf -e "SELECT 1" >/dev/null 2>&1; then
@@ -653,12 +641,12 @@ installPkg(){
     # Теперь репозиторий sury для PHP (для Debian 13 — trixie)
     echo "deb [signed-by=/etc/apt/trusted.gpg.d/sury.gpg] https://packages.sury.org/php/ ${OS_CODENAME} main" | tee /etc/apt/sources.list.d/sury-php.list
     vendor_get keys/sury-php.gpg /etc/apt/trusted.gpg.d/sury.gpg
-    apt-get update -y
+    install_apt update -y || exit $?
 
     export DEBIAN_FRONTEND="noninteractive"
     debconf-set-selections <<< 'exim4-config exim4/dc_eximconfig_configtype select internet site; mail is sent and received directly using SMTP'
 
-    apt-get install -y \
+    install_apt install -y \
         "libapache2-mod-php${PHP_VERSION}" \
         "php${PHP_VERSION}" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-common" \
         "php${PHP_VERSION}-gd" "php${PHP_VERSION}-ldap" "php${PHP_VERSION}-mbstring" \
@@ -673,18 +661,18 @@ installPkg(){
         apache2 nginx nodejs npm redis exim4 exim4-config \
         libnginx-mod-http-brotli-filter libnginx-mod-http-brotli-static \
         zip p7zip-full jq msmtp \
-        sudo
+        sudo || exit $?
 
     # php-dev ставим отдельно БЕЗ Recommends: иначе apt тянет pkg-php-tools →
     # php-pear → метапакеты php-cli/php-xml → на sury это целая лишняя ветка PHP
     # (php8.6), и в системе оказывается три PHP (8.3, 8.4, 8.6).
-    apt-get install -y --no-install-recommends "php${PHP_VERSION}-dev"
+    install_apt install -y --no-install-recommends "php${PHP_VERSION}-dev" || exit $?
 
     # composer — тоже отдельно и без Recommends: его зависимости уже закрыты
     # установленными php8.3-* (php-cli — виртуальный пакет, его предоставляет
     # php8.3-cli; php-common уже стоит как зависимость php8.3-common).
     # Иначе apt берёт настоящие метапакеты sury (самая новая ветка PHP 8.6).
-    apt-get install -y --no-install-recommends composer
+    install_apt install -y --no-install-recommends composer || exit $?
 }
 
 ###################################################################
@@ -1001,7 +989,7 @@ dplMYSQL() {
 # Настройки фаервола (nftables)
 ###################################################################
 nfTabl(){
-    apt-get install -y nftables || InstallationFailed
+    install_apt install -y nftables || InstallationFailed
 
     cat <<EOF > /etc/nftables.conf
 #!/usr/sbin/nft -f
@@ -1245,8 +1233,8 @@ installPkg
 PUSH_KEY=$(pwgen 24 1)
 DBPASS=$(generate_password 24)
 
-deployConfig
-deployInstaller
+deployConfig || exit $?
+deployInstaller || exit $?
 
 # Сохраняем сгенерированные секреты для установщика окружения (install_full_environment.sh)
 umask 077
@@ -1267,5 +1255,13 @@ END
 if [ "${BITRIX_SETUP_NO_RUN:-0}" = "1" ]; then
     echo "Скрипт установки создан: /root/run.sh (запуск отложен, BITRIX_SETUP_NO_RUN=1)."
 else
-    bash /root/run.sh
+    log_file=/root/recipe.log
+    (umask 077; touch "$log_file") && chmod 600 "$log_file" || exit 1
+    printf 'Установка базового окружения Bitrix. Журнал %s\n' "$log_file"
+    status=0
+    bash /root/run.sh >>"$log_file" 2>&1 || status=$?
+    if (( status != 0 )); then
+        printf 'Ошибка установки базового окружения Bitrix (код %d). Журнал %s\n' "$status" "$log_file" >&2
+        exit "$status"
+    fi
 fi

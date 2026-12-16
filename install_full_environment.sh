@@ -137,6 +137,35 @@ cat > "$installer_script" <<\END
 set +x
 set -euo pipefail
 
+# Все запросы пакетов используют настройки по умолчанию. ucf отдельно
+# обслуживает локально изменённый sshd_config.
+export DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1
+unset UCF_FORCE_CONFFNEW
+
+install_log="$(mktemp /root/bitrixvm-install.XXXXXX.log)"
+exec 3>&1 4>&2
+printf '%s %s\n' "$(install_text "Журнал установки" "Installation log")" "$install_log" >&3
+exec >>"$install_log" 2>&1
+install_stage=""
+finish_install() {
+  local rc=$?
+  if [[ -n ${clone_dir:-} ]]; then
+    rm -rf -- "$clone_dir"
+  fi
+  if (( rc != 0 )); then
+    printf '%s (%s, %s %d). %s %s\n' \
+      "$(install_text "Установка прервана" "Installation failed")" "$install_stage" \
+      "$(install_text "код" "exit code")" "$rc" "$(install_text "Журнал" "Log")" "$install_log" >&4
+  fi
+}
+trap finish_install EXIT
+
+install_progress() {
+  install_stage="$(install_text "$1" "$2")"
+  printf '%s\n' "$install_stage" >&3
+  printf '\n%s\n' "$install_stage"
+}
+
 ###################################################################
 # Функция генерации пароля
 ###################################################################
@@ -174,14 +203,17 @@ DEST_DIR_MENU="/root"
 
 FULL_PATH_MENU_FILE="$DEST_DIR_MENU/$DIR_NAME_MENU/menu.sh"
 
-apt update -y
-apt upgrade -y
+install_progress "Обновление пакетов Debian" "Updating Debian packages"
+apt-get update -y
+apt-get -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold upgrade -y
+install_progress "Установка системных зависимостей" "Installing system dependencies"
 # composer здесь НЕ ставим: до подключения репозитория sury он тянет php-cli из main
 # (php8.4), а после — метапакет php-cli → самую новую ветку PHP (php8.6).
 # composer ставится в custom_bitrix_setup.sh после PHP нужной версии.
-apt install -y perl wget curl ansible python3-apt python3-cryptography git ssl-cert cron locales locales-all poppler-utils catdoc libreoffice-nogui imagemagick debconf-utils lsb-release ca-certificates apt-transport-https gnupg2 unzip rsync nftables pwgen make build-essential certbot python3-certbot-dns-cloudflare sudo zip p7zip-full jq msmtp
+apt-get -o Dpkg::Use-Pty=0 -o Dpkg::Options::=--force-confold install -y perl wget curl ansible python3-apt python3-cryptography git ssl-cert cron locales locales-all poppler-utils catdoc libreoffice-nogui imagemagick debconf-utils lsb-release ca-certificates apt-transport-https gnupg2 unzip rsync nftables pwgen make build-essential certbot python3-certbot-dns-cloudflare sudo zip p7zip-full jq msmtp
 
 if [[ "$SET_RUSSIAN_LOCALE" == 1 ]]; then
+  install_progress "Настройка системной локали" "Configuring system locale"
   # locales-all обычно уже предоставляет ru_RU.UTF-8 после установки пакетов.
   ru_charmap="$(LC_ALL=ru_RU.UTF-8 locale charmap 2>&1)" || ru_charmap=""
   if [[ "$ru_charmap" != "UTF-8" ]]; then
@@ -215,13 +247,13 @@ fi
 # а не с чужих сайтов.
 VENDOR_DIR_MENU="$DEST_DIR_MENU/$DIR_NAME_MENU/vendor"
 
+install_progress "Проверка и размещение файлов проекта" "Verifying and deploying project files"
 if [[ -n "$LOCAL_SOURCE" ]]; then
     echo "Локальный исходник: $LOCAL_SOURCE"
     SOURCE_DIR="$LOCAL_SOURCE"
 else
     echo "Клонируем репозиторий проекта: $REPO_URL"
     clone_dir="$(mktemp -d)"
-    trap 'rm -rf "$clone_dir"' EXIT
     SOURCE_DIR="$clone_dir/repo"
     git clone --branch "$BRANCH" --depth 1 --filter=blob:none --sparse "$REPO_URL" "$SOURCE_DIR"
     git -C "$SOURCE_DIR" sparse-checkout set "$DIR_NAME_MENU" vendor repositories tools
@@ -245,6 +277,7 @@ save_menu_language "$INSTALL_MENU_LANG"
 # Запускаем скрипт установки окружения Bitrix (custom_bitrix_setup.sh).
 # Он создаёт и выполняет /root/run.sh, а сгенерированные пароли сохраняет
 # в /root/.bitrix_env.
+install_progress "Установка СУБД, PHP и веб-служб" "Installing database, PHP and web services"
 if [[ -f "$SETUP_SCRIPT" ]]; then
     DB_ENGINE="$DB_ENGINE" BS_VENDOR_DIR="$VENDOR_DIR_MENU" bash "$SETUP_SCRIPT"
 else
@@ -347,6 +380,7 @@ DELETE_FILES=(
   "$BS_PATH_APACHE_SITES_ENABLED/000-default.conf"
 )
 
+install_progress "Настройка почтовой обёртки" "Configuring the mail wrapper"
 ansible-playbook "$DEST_DIR_MENU/$DIR_NAME_MENU/ansible/playbooks/${BS_ANSIBLE_PB_SETTINGS_SMTP_SITES}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "is_new_install_env=Y \
   account_name='' \
@@ -358,6 +392,7 @@ ansible-playbook "$DEST_DIR_MENU/$DIR_NAME_MENU/ansible/playbooks/${BS_ANSIBLE_P
   smtp_file_group_user_log=${BS_SMTP_FILE_GROUP_USER_LOG} \
   smtp_path_wrapp_script_sh=${BS_SMTP_PATH_WRAPP_SCRIPT_SH}"
 
+install_progress "Настройка основного сайта и служб Bitrix" "Configuring the primary site and Bitrix services"
 ansible-playbook "$DEST_DIR_MENU/$DIR_NAME_MENU/ansible/playbooks/${BS_ANSIBLE_PB_INSTALL_NEW_FULL_ENVIRONMENT}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "domain=default \
   db_name=${DB_NAME} \
@@ -389,8 +424,8 @@ ansible-playbook "$DEST_DIR_MENU/$DIR_NAME_MENU/ansible/playbooks/${BS_ANSIBLE_P
   bx_cron_logs_path_file=${BS_BX_CRON_LOGS_PATH_FILE} \
   push_server_config=${BS_PUSH_SERVER_CONFIG}"
 
-echo -e "\n\n";
-echo "Full environment installed";
+exec >&3 2>&4
+printf '\n%s\n' "$(install_text "Окружение установлено" "Environment installed")";
 echo -e "\n";
 echo "Password for the user ${BS_USER_SERVER_SITES}:";
 echo "${site_user_password}";
