@@ -10,10 +10,22 @@ The environment follows the **official 1C-Bitrix documentation** — the [«Sett
 
 ---
 
+## Installation orchestration
+
+The main installer checks the platform and manifests, runs the base setup and applies the mail wrapper and primary site playbooks. Use the full installer on a new environment. Use `update_menu` for an existing menu.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Installation, update and playbook map (Russian)](docs/ORCHESTRATION.md)
+
+
 # **Environment Features**
 - Fully automatic installation of all necessary components:
-  **Ansible, PHP 8.3 (default), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull server.**
-- **Database engine choice: Oracle MySQL 8.4 LTS or Percona Server 8.4 LTS** (`DB_ENGINE` variable).
+  **Ansible, PHP 8.3 (default), MySQL, Nginx, Apache, Redis, Push & Pull server.**
+- **Database engine choice: Oracle MySQL or Percona Server 8.4 LTS** (`DB_ENGINE` variable).
 - **Composite support**.
 - Serving static files **via Brotli**.
 - Ability to **use custom Nginx configurations** without modifying the standard ones.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Choosing the database engine: MySQL or Percona Server
-The installer can use **Oracle MySQL 8.4 LTS** or **Percona Server for MySQL 8.4 LTS**. Both use the same service (`mysql.service`), the same configuration directory (`/etc/mysql/conf.d/99-bitrix.cnf`) and the same authentication mode (`mysql_native_password`), so Bitrix works identically.
+The installer can use **Oracle MySQL** or **Percona Server for MySQL 8.4 LTS**. Both use `mysql.service` and `/etc/mysql/conf.d/99-bitrix.cnf`. The installer configures `mysql_native_password` for compatibility. The code identifies Debian 13 as the tested Percona target.
 
 ```bash
 # Interactive choice (MySQL by default)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, without questions
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, without questions
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, without questions
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -186,12 +198,11 @@ If a new menu version is released, update it **with a single command**:
 update_menu
 ```
 The menu can also be updated manually via `CURL` or `WGET`.
-When updating, the current version **is automatically backed up** in `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+When updating, the current version **is automatically backed up** in `/root/backup_vm_menu/`.
 
 The "new version available" banner is shown only when the repository version is **strictly
-newer** than the installed one (`sort -V` comparison; `2.9.10` > `2.9.9` and suffixes such as
-`-rc1` are handled). Downgrades are never offered: with `2.9.2` installed and `2.9.0` in the
-repository there is no banner, and a stale `/tmp/new_version_menu.tmp` is removed.
+newer** than the installed one (`sort -V` comparison). Downgrades are never offered: with `2.9.2` installed and `2.9.0` in the
+repository there is no banner, and a stale `/root/.cache/debianbitrixvm/new-version` is removed.
 
 #### **Update via `CURL`**
 ```bash

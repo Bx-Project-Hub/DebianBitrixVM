@@ -16,12 +16,24 @@
 
 ---
 
+## Оркестрация установки
+
+Корневой установщик проверяет платформу и контрольные суммы, запускает базовую настройку и применяет плейбуки почтовой обёртки и основного сайта. Полная установка рассчитана на новое окружение. Для существующего меню используйте `update_menu`.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Порядок установки, обновления и карта плейбуков](docs/ORCHESTRATION.md)
+
+
 # **Состав окружения**
 
 | Компонент | Версия | Примечание |
 |-----------|--------|------------|
 | Debian | 13 (trixie) | поддерживается также 12 (bookworm) |
-| PHP | 8.3 | смена на 8.2 / 8.4 из меню (deb.sury.org) |
+| PHP | 8.3 | доступные версии PHP 8.x определяются по APT |
 | Расширения PHP | intl, soap, bcmath, imap, ssh2, redis, igbinary, apcu, imagick, maxminddb, http | ставятся и включаются установщиком (`phpenmod`) |
 | MySQL | 8.4 LTS | на Debian 12 — 8.0 (APT-репозиторий Oracle) |
 | Percona Server | 8.4 LTS | альтернатива MySQL |
@@ -136,17 +148,17 @@ MySQL/Percona (СУБД) и Netdata — это источники пакетов
 
 ## Выбор СУБД: MySQL или Percona Server
 
-При установке можно выбрать Oracle MySQL или **Percona Server for MySQL 8.4 LTS**. Оба варианта используют одинаковые сервис (`mysql.service`), каталог конфигурации (`/etc/mysql/conf.d/99-bitrix.cnf`) и режим авторизации (`mysql_native_password`), поэтому Bitrix работает одинаково.
+При установке можно выбрать Oracle MySQL или **Percona Server for MySQL 8.4 LTS**. Обе ветки используют службу `mysql.service` и файл настроек Bitrix `/etc/mysql/conf.d/99-bitrix.cnf`. Для совместимости настраивается `mysql_native_password`. Percona 8.4 в коде указана как проверенная для Debian 13.
 
 ```bash
 # Интерактивный выбор (по умолчанию MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Без вопросов — Percona Server 8.4 LTS
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Без вопросов — Oracle MySQL 8.4 LTS
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Без вопросов — Oracle MySQL
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 Особенности Percona:
@@ -323,7 +335,7 @@ BS_POSTGRES_USER="bitrix"
 
 # **Возможности окружения**
 - Полная автоматическая установка всех необходимых компонентов:
-  **Ansible, PHP 8.3, MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull сервер.**
+  **Ansible, PHP 8.3, MySQL, Nginx, Apache, Redis, Push & Pull сервер.**
 - Поддержка **композита**.
 - Отдача статики **через Brotli**.
 - Возможность **использовать собственные конфигурации Nginx**, не изменяя стандартные.
@@ -335,7 +347,7 @@ BS_POSTGRES_USER="bitrix"
 
 # **Первый запуск: создание пула**
 
-При первом входе в меню (когда сайтов ещё нет) запускается мастер первичной настройки —
+Полный установщик подготавливает `bx-site`. Если при входе сайтов ещё нет и маркер первичной настройки отсутствует, меню запускает мастер —
 аналог «создания пула» в BitrixVM:
 
 1. **Имя хоста сервера** — `hostnamectl set-hostname` + строка `127.0.1.1` в `/etc/hosts`
@@ -355,7 +367,7 @@ BS_POSTGRES_USER="bitrix"
 - Автоматический перевод агентов на **CRON** при создании сайта в режиме ядра.
 - Выпуск **SSL-сертификатов Let’s Encrypt**.
 - Управление редиректом **HTTP → HTTPS**.
-- **Изменение версий PHP** (8.2 / 8.3 / 8.4).
+- **Изменение версии PHP** из доступных веток PHP 8.x.
 - **Настройка SMTP** (общий аккаунт `default` и отдельный аккаунт для каждого сайта).
 - **Установка и удаление дополнений**: Sphinx, сервер конвертации файлов, Netdata, **PostgreSQL** (с пресетами под объём RAM).
 - **Приложения из стандартного репозитория Debian** (меню → `8`):
@@ -425,12 +437,11 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 update_menu
 ```
 Меню также можно обновить вручную через `CURL` или `WGET`.
-При обновлении текущая версия **автоматически сохраняется в бэкапе** `/root/backup_vm_menu/ДД.ММ.ГГГГ ЧЧ:ММ:СС`.
+При обновлении текущая версия **автоматически сохраняется в бэкапе** `/root/backup_vm_menu/`.
 
 Баннер «Доступна новая версия» появляется только если версия в репозитории **строго
-новее** установленной (сравнение `sort -V`, поддерживаются `2.9.10` > `2.9.9` и суффиксы
-вида `-rc1`). Понижение версии не предлагается: если локально `2.9.2`, а в репозитории
-`2.9.0`, баннера не будет, а залипшее уведомление в `/tmp/new_version_menu.tmp` удаляется.
+новее** установленной (сравнение через `sort -V`). Понижение версии не предлагается: если локально `2.9.2`, а в репозитории
+`2.9.0`, баннера не будет, а залипшее уведомление в `/root/.cache/debianbitrixvm/new-version` удаляется.
 
 #### Автообновление меню
 
@@ -672,7 +683,8 @@ HTTP-01 должен проходить через прокси по пути `/
 
 | Что | Где |
 |-----|-----|
-| Журнал установки окружения | `/root/recipe.log` |
+| Журналы штатного запуска | `/root/bitrixvm-install.*` |
+| Журнал базового этапа | `/root/recipe.log` |
 | Ошибки PHP | `/var/log/php/error.log` |
 | Исключения Bitrix | `/var/log/php/exceptions.log` |
 | Логи Nginx | `/var/log/nginx/` |

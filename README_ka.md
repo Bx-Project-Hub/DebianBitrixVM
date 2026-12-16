@@ -10,10 +10,22 @@
 
 ---
 
+## ინსტალაციის თანმიმდევრობა
+
+მთავარი ინსტალერი ამოწმებს პლატფორმასა და მანიფესტებს, ასრულებს საწყის გამართვას და შემდეგ უშვებს Ansible-ის ფოსტის გარსისა და ძირითადი საიტის ფლეიბუქებს. სრული ინსტალერი ახალი გარემოსთვისაა განკუთვნილი. არსებული მენიუ განაახლეთ `update_menu`-ით.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[ინსტალაცია, განახლება და ფლეიბუქების რუკა (რუსულად)](docs/ORCHESTRATION.md)
+
+
 # **გარემოს შესაძლებლობები**
 - ყველა საჭირო კომპონენტის სრული ავტომატური ინსტალაცია:
-  **Ansible, PHP 8.3 (ნაგულისხმევი), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull სერვერი.**
-- **მონაცემთა ბაზის ძრავის არჩევა: Oracle MySQL 8.4 LTS ან Percona Server 8.4 LTS** (`DB_ENGINE` ცვლადი).
+  **Ansible, PHP 8.3 (ნაგულისხმევი), MySQL, Nginx, Apache, Redis, Push & Pull სერვერი.**
+- **მონაცემთა ბაზის ძრავის არჩევა: Oracle MySQL ან Percona Server 8.4 LTS** (`DB_ENGINE` ცვლადი).
 - **კომპოზიტის მხარდაჭერა**.
 - სტატიკური ფაილების **Brotli-თ გადაცემა**.
 - შესაძლებლობა **Nginx-ის პერსონალური კონფიგურაციების გამოყენება** სტანდარტულის ცვლილების გარეშე.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## მონაცემთა ბაზის ძრავის არჩევა: MySQL ან Percona Server
-ინსტალატორი იძლევა **Oracle MySQL 8.4 LTS**-ის ან **Percona Server for MySQL 8.4 LTS**-ის არჩევის საშუალებას. ორივე იყენებს ერთსა და იმავე სერვისს (`mysql.service`), კონფიგურაციის საქაღალდეს (`/etc/mysql/conf.d/99-bitrix.cnf`) და ავთენტიფიკაციის რეჟიმს (`mysql_native_password`), ამიტომ Bitrix ორივე შემთხვევაში ერთნაირად მუშაობს.
+ინსტალატორი იძლევა **Oracle MySQL**-ის ან **Percona Server for MySQL 8.4 LTS**-ის არჩევის საშუალებას. ორივე იყენებს ერთსა და იმავე სერვისს (`mysql.service`), კონფიგურაციის საქაღალდეს (`/etc/mysql/conf.d/99-bitrix.cnf`) და ავთენტიფიკაციის რეჟიმს (`mysql_native_password`), ამიტომ Bitrix ორივე შემთხვევაში ერთნაირად მუშაობს.
 
 ```bash
 # ინტერაქტიული არჩევანი (ნაგულისხმევად MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, კითხვების გარეშე
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, კითხვების გარეშე
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, კითხვების გარეშე
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -181,7 +193,7 @@ PHP/Nginx/Apache კონფიგურაციები — `https://dev.1c-
 update_menu
 ```
 მენიუს ასევე შესაძლებელია ხელით განახლება `CURL` ან `WGET` გამოყენებით.
-განახლებისას მიმდინარე ვერსია **ავტომატურად შეინახება** `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+განახლებისას მიმდინარე ვერსია **ავტომატურად შეინახება** `/root/backup_vm_menu/`.
 
 #### **`CURL`-ით განახლება**
 ```bash

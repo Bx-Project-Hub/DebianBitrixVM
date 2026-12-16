@@ -10,10 +10,22 @@ Gurşaw **1C-Bitrix resmi resminamalary** esasynda ýygnaldy — [«Debian 13 ü
 
 ---
 
+## Gurnamanyň tapgyrlary
+
+Esasy gurnaýjy platformany we manifestleri barlaýar, deslapky sazlamany ýerine ýetirýär, soňra poçta örtügi we esasy saýt üçin Ansible pleýbuklaryny ulanýar. Doly gurnama täze gurşaw üçin niýetlenýär. Bar bolan menýuny `update_menu` arkaly täzeläň.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Gurnama, täzeleme we pleýbuklaryň kartasy (rus dilinde)](docs/ORCHESTRATION.md)
+
+
 # **Gurşawyň mümkinçilikleri**
 - Ähli zerur komponentleriň doly awtomatiki gurnalmagy:
-  **Ansible, PHP 8.3 (öňden kesgitlenen), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull serveri.**
-- **Maglumatlar bazasynyň hereketlendirijisini saýlamak: Oracle MySQL 8.4 LTS ýa-da Percona Server 8.4 LTS** (`DB_ENGINE` üýtgeýjisi).
+  **Ansible, PHP 8.3 (öňden kesgitlenen), MySQL, Nginx, Apache, Redis, Push & Pull serveri.**
+- **Maglumatlar bazasynyň hereketlendirijisini saýlamak: Oracle MySQL ýa-da Percona Server 8.4 LTS** (`DB_ENGINE` üýtgeýjisi).
 - **Kompozit goldawy**.
 - Statik faýllaryň **Brotli arkaly berilmegi**.
 - Standart konfigurasiýalary üýtgetmän **özboluşly Nginx konfigurasiýalaryny ulanmak** mümkinçiligi.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Maglumatlar bazasynyň hereketlendirijisini saýlamak: MySQL ýa-da Percona Server
-Gurnaýjy **Oracle MySQL 8.4 LTS** ýa-da **Percona Server for MySQL 8.4 LTS** saýlamaga mümkinçilik berýär. Ikisi hem birmeňzeş hyzmaty (`mysql.service`), konfigurasiýa papkasyny (`/etc/mysql/conf.d/99-bitrix.cnf`) we autentifikasiýa tertibini (`mysql_native_password`) ulanýar, şonuň üçin Bitrix iki ýagdaýda-da deň işleýär.
+Gurnaýjy **Oracle MySQL** ýa-da **Percona Server for MySQL 8.4 LTS** saýlamaga mümkinçilik berýär. Ikisi hem birmeňzeş hyzmaty (`mysql.service`), konfigurasiýa papkasyny (`/etc/mysql/conf.d/99-bitrix.cnf`) we autentifikasiýa tertibini (`mysql_native_password`) ulanýar, şonuň üçin Bitrix iki ýagdaýda-da deň işleýär.
 
 ```bash
 # Interaktiw saýlaw (deslapky — MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, soragsyz
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, soragsyz
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, soragsyz
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -181,7 +193,7 @@ Täze wersiýa çykan bolsa, ony **bir buýruk bilen täzeläň**:
 update_menu
 ```
 Menýuny `CURL` ýa-da `WGET` arkaly el bilen hem täzeläp bolýar.
-Täzelenende häzirki wersiýa **awtomatiki ätiýaçlyk nusgasynda saklanýar** `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+Täzelenende häzirki wersiýa **awtomatiki ätiýaçlyk nusgasynda saklanýar** `/root/backup_vm_menu/`.
 
 #### **`CURL` arkaly täzelenme**
 ```bash

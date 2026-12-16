@@ -10,10 +10,22 @@ Bitrix ортасын басқаруға арналған мәзір, **Debian 1
 
 ---
 
+## Орнатуды үйлестіру
+
+Негізгі орнатқыш платформаны және манифестерді тексереді, негізгі баптауды орындайды, содан кейін пошта қабығы мен негізгі сайттың плейбуктерін қолданады. Толық орнатқыш жаңа ортаға арналған. Бар мәзірді `update_menu` арқылы жаңартыңыз.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Орнату, жаңарту және плейбуктер картасы (орыс тілінде)](docs/ORCHESTRATION.md)
+
+
 # **Ортаның мүмкіндіктері**
 - Барлық қажетті компоненттердің толық автоматты түрде орнатылуы:
-  **Ansible, PHP 8.3 (әдепкі), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull сервері.**
-- **ДҚ қозғалтқышын таңдау: Oracle MySQL 8.4 LTS немесе Percona Server 8.4 LTS** (`DB_ENGINE` айнымалысы).
+  **Ansible, PHP 8.3 (әдепкі), MySQL, Nginx, Apache, Redis, Push & Pull сервері.**
+- **ДҚ қозғалтқышын таңдау: Oracle MySQL немесе Percona Server 8.4 LTS** (`DB_ENGINE` айнымалысы).
 - **Композитті қолдау**.
 - Статикалық файлдарды **Brotli арқылы беру**.
 - Стандартты конфигурацияларды өзгертпей **жеке Nginx конфигурацияларын пайдалану** мүмкіндігі.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Дерекқор қозғалтқышын таңдау: MySQL немесе Percona Server
-Орнатушы **Oracle MySQL 8.4 LTS** немесе **Percona Server for MySQL 8.4 LTS** таңдауға мүмкіндік береді. Екеуі де бір қызметті (`mysql.service`), бір конфигурация каталогын (`/etc/mysql/conf.d/99-bitrix.cnf`) және бір аутентификация режимін (`mysql_native_password`) пайдаланады, сондықтан Bitrix екі жағдайда да бірдей жұмыс істейді.
+Орнатушы **Oracle MySQL** немесе **Percona Server for MySQL 8.4 LTS** таңдауға мүмкіндік береді. Екеуі де бір қызметті (`mysql.service`), бір конфигурация каталогын (`/etc/mysql/conf.d/99-bitrix.cnf`) және бір аутентификация режимін (`mysql_native_password`) пайдаланады, сондықтан Bitrix екі жағдайда да бірдей жұмыс істейді.
 
 ```bash
 # Интерактивті таңдау (әдепкі — MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, сұрақсыз
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, сұрақсыз
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, сұрақсыз
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -181,7 +193,7 @@ PHP/Nginx/Apache конфигурациялары — `https://dev.1c-bitrix.ru/
 update_menu
 ```
 Мәзірді `CURL` немесе `WGET` арқылы қолмен жаңартуға да болады.
-Жаңарту кезінде ағымдағы нұсқа **автоматты түрде сақтық көшірмеге** жазылады `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+Жаңарту кезінде ағымдағы нұсқа **автоматты түрде сақтық көшірмеге** жазылады `/root/backup_vm_menu/`.
 
 #### **`CURL` арқылы жаңарту**
 ```bash

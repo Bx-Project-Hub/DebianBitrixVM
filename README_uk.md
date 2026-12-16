@@ -10,10 +10,22 @@
 
 ---
 
+## Оркестрація встановлення
+
+Основний установник перевіряє платформу й маніфести, запускає базове налаштування та застосовує плейбуки поштової обгортки й основного сайту. Повне встановлення призначене для нового середовища. Для наявного меню використовуйте `update_menu`.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Порядок встановлення, оновлення й карта плейбуків (російською)](docs/ORCHESTRATION.md)
+
+
 # **Можливості середовища**
 - Повна автоматична установка всіх необхідних компонентів:
-  **Ansible, PHP 8.3 (за замовчуванням), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull сервер.**
-- **Вибір СУБД: Oracle MySQL 8.4 LTS або Percona Server 8.4 LTS** (змінна `DB_ENGINE`).
+  **Ansible, PHP 8.3 (за замовчуванням), MySQL, Nginx, Apache, Redis, Push & Pull сервер.**
+- **Вибір СУБД: Oracle MySQL або Percona Server 8.4 LTS** (змінна `DB_ENGINE`).
 - **Підтримка композиту**.
 - Віддача статичних файлів **через Brotli**.
 - Можливість **використовувати власні конфігурації Nginx**, не змінюючи стандартні.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Вибір СУБД: MySQL або Percona Server
-Інсталятор дозволяє вибрати **Oracle MySQL 8.4 LTS** або **Percona Server for MySQL 8.4 LTS**. Обидва варіанти використовують той самий сервіс (`mysql.service`), каталог конфігурації (`/etc/mysql/conf.d/99-bitrix.cnf`) і режим автентифікації (`mysql_native_password`), тому Bitrix працює однаково.
+Інсталятор дозволяє вибрати **Oracle MySQL** або **Percona Server for MySQL 8.4 LTS**. Обидва варіанти використовують той самий сервіс (`mysql.service`), каталог конфігурації (`/etc/mysql/conf.d/99-bitrix.cnf`) і режим автентифікації (`mysql_native_password`), тому Bitrix працює однаково.
 
 ```bash
 # Інтерактивний вибір (за замовчуванням MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, без питань
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, без питань
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, без питань
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -181,7 +193,7 @@ deb.sury.org, MySQL/Percona та Netdata навмисно залишаються
 update_menu
 ```
 Меню також можна оновити вручну через `CURL` або `WGET`.
-При оновленні поточна версія **автоматично зберігається у резервній копії** `/root/backup_vm_menu/ДД.ММ.ГГГГ ЧЧ:ММ:СС`.
+При оновленні поточна версія **автоматично зберігається у резервній копії** `/root/backup_vm_menu/`.
 
 #### **Оновлення через `CURL`**
 ```bash

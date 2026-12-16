@@ -10,10 +10,22 @@
 
 ---
 
+## Тартиби насб
+
+Насбкунандаи асосӣ платформа ва манифестҳоро месанҷад, танзими ибтидоиро иҷро мекунад ва сипас плейбукҳои қабати почта ва сомонаи асосиро ба кор мебарад. Насби пурра барои муҳити нав пешбинӣ шудааст. Менюи мавҷударо бо `update_menu` нав кунед.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[Тартиби насб, навсозӣ ва харитаи плейбукҳо (ба русӣ)](docs/ORCHESTRATION.md)
+
+
 # **Имкониятҳои муҳит**
 - Насби пурраи автоматии ҳамаи ҷузъҳои зарурӣ:
-  **Ansible, PHP 8.3 (пешфарз), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull сервер.**
-- **Интихоби муҳаррики пойгоҳи додаҳо: Oracle MySQL 8.4 LTS ё Percona Server 8.4 LTS** (тағйирёбандаи `DB_ENGINE`).
+  **Ansible, PHP 8.3 (пешфарз), MySQL, Nginx, Apache, Redis, Push & Pull сервер.**
+- **Интихоби муҳаррики пойгоҳи додаҳо: Oracle MySQL ё Percona Server 8.4 LTS** (тағйирёбандаи `DB_ENGINE`).
 - **Дастгирии композит**.
 - Тақсими статикӣ **бо Brotli**.
 - Имконияти **истифодаи конфигуратсияҳои шахсии Nginx** бе тағйири стандартӣ.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Интихоби муҳаррики пойгоҳи додаҳо: MySQL ё Percona Server
-Насбкунанда имкон медиҳад **Oracle MySQL 8.4 LTS** ё **Percona Server for MySQL 8.4 LTS**-ро интихоб кунед. Ҳарду ҳамон хидмат (`mysql.service`), ҳамон ҷузвдони конфигуратсия (`/etc/mysql/conf.d/99-bitrix.cnf`) ва ҳамон режими аутентификатсия (`mysql_native_password`)-ро истифода мебаранд, бинобар ин Bitrix дар ҳар ду ҳолат якхела кор мекунад.
+Насбкунанда имкон медиҳад **Oracle MySQL** ё **Percona Server for MySQL 8.4 LTS**-ро интихоб кунед. Ҳарду ҳамон хидмат (`mysql.service`), ҳамон ҷузвдони конфигуратсия (`/etc/mysql/conf.d/99-bitrix.cnf`) ва ҳамон режими аутентификатсия (`mysql_native_password`)-ро истифода мебаранд, бинобар ин Bitrix дар ҳар ду ҳолат якхела кор мекунад.
 
 ```bash
 # Интихоби интерактивӣ (пешфарз — MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, бе савол
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, бе савол
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, бе савол
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -182,7 +194,7 @@ PHP/Nginx/Apache, скриптҳои насби Bitrix, скрипти насб�
 update_menu
 ```
 Менюро инчунин бо `CURL` ё `WGET` дастӣ навсозӣ кардан мумкин аст.
-Ҳангоми навсозӣ, версияи ҷорӣ **ба таври худкор захира карда мешавад** `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+Ҳангоми навсозӣ, версияи ҷорӣ **ба таври худкор захира карда мешавад** `/root/backup_vm_menu/`.
 
 #### **Навсозӣ бо `CURL`**
 ```bash

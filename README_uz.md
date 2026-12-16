@@ -10,10 +10,22 @@ Muhit **1C-Bitrix rasmiy hujjatlari** asosida yig‘ilgan — [«Debian 13 uchun
 
 ---
 
+## O‘rnatish ketma-ketligi
+
+Asosiy o‘rnatuvchi platforma va manifestlarni tekshiradi, dastlabki sozlashni bajaradi, keyin pochta o‘rami va asosiy sayt uchun Ansible pleybuklarini ishga tushiradi. To‘liq o‘rnatuvchi yangi muhit uchun mo‘ljallangan. Mavjud menyuni `update_menu` orqali yangilang.
+
+| Debian | Oracle MySQL (`DB_ENGINE=mysql`) | Percona (`DB_ENGINE=percona`) |
+| --- | --- | --- |
+| 12 (bookworm) | 8.0 | 8.4 LTS |
+| 13 (trixie) | 8.4 LTS | 8.4 LTS |
+
+[O‘rnatish, yangilash va pleybuklar xaritasi (rus tilida)](docs/ORCHESTRATION.md)
+
+
 # **Muhit imkoniyatlari**
 - Barcha kerakli komponentlarning to'liq avtomatik o'rnatilishi:
-  **Ansible, PHP 8.3 (standart), MySQL 8.4 LTS, Nginx, Apache, Redis, Push & Pull serveri.**
-- **MB dvigatelini tanlash: Oracle MySQL 8.4 LTS yoki Percona Server 8.4 LTS** (`DB_ENGINE` o‘zgaruvchisi).
+  **Ansible, PHP 8.3 (standart), MySQL, Nginx, Apache, Redis, Push & Pull serveri.**
+- **MB dvigatelini tanlash: Oracle MySQL yoki Percona Server 8.4 LTS** (`DB_ENGINE` o‘zgaruvchisi).
 - **Kompozit qo‘llab-quvvatlanishi**.
 - Statik fayllarni **Brotli orqali berish**.
 - Standart konfiguratsiyalarni o'zgartirmasdan **shaxsiy Nginx konfiguratsiyalaridan foydalanish** imkoniyati.
@@ -58,17 +70,17 @@ apt install -y curl wget && bash <(wget -qO- https://raw.githubusercontent.com/B
 ---
 
 ## Ma’lumotlar bazasi dvigatelini tanlash: MySQL yoki Percona Server
-O‘rnatuvchi **Oracle MySQL 8.4 LTS** yoki **Percona Server for MySQL 8.4 LTS** ni tanlash imkonini beradi. Ikkalasi ham bir xil xizmat (`mysql.service`), bir xil konfiguratsiya katalogi (`/etc/mysql/conf.d/99-bitrix.cnf`) va bir xil autentifikatsiya rejimidan (`mysql_native_password`) foydalanadi, shu sababli Bitrix ikkala holatda ham bir xil ishlaydi.
+O‘rnatuvchi **Oracle MySQL** yoki **Percona Server for MySQL 8.4 LTS** ni tanlash imkonini beradi. Ikkalasi ham bir xil xizmat (`mysql.service`), bir xil konfiguratsiya katalogi (`/etc/mysql/conf.d/99-bitrix.cnf`) va bir xil autentifikatsiya rejimidan (`mysql_native_password`) foydalanadi, shu sababli Bitrix ikkala holatda ham bir xil ishlaydi.
 
 ```bash
 # Interaktiv tanlov (standart — MySQL)
 bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
 
 # Percona Server 8.4 LTS, savolsiz
-DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+DB_ENGINE=percona bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 
-# Oracle MySQL 8.4 LTS, savolsiz
-DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh)
+# Oracle MySQL, savolsiz
+DB_ENGINE=mysql bash <(curl -sL https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/master/install_full_environment.sh) </dev/null
 ```
 
 
@@ -181,7 +193,7 @@ Agar yangi menyu versiyasi chiqqan bo‘lsa, uni **bitta buyruq bilan yangilash 
 update_menu
 ```
 Menyuni `CURL` yoki `WGET` orqali qo‘lda ham yangilash mumkin.
-Yangilash jarayonida joriy versiya **avtomatik ravishda zaxiraga olinadi** `/root/backup_vm_menu/DD.MM.YYYY HH:MM:SS`.
+Yangilash jarayonida joriy versiya **avtomatik ravishda zaxiraga olinadi** `/root/backup_vm_menu/`.
 
 #### **`CURL` orqali yangilash**
 ```bash
