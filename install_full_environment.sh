@@ -142,28 +142,92 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive UCF_FORCE_CONFFOLD=1
 unset UCF_FORCE_CONFFNEW
 
-install_log="$(mktemp /root/bitrixvm-install.XXXXXX.log)"
+install_log_dir="$(mktemp -d /root/bitrixvm-install.XXXXXX)"
+install_log="$install_log_dir/full.log"
+install_ok_log="$install_log_dir/success.log"
+install_attention_log="$install_log_dir/attention.log"
+(umask 077; touch "$install_log" "$install_ok_log" "$install_attention_log")
 exec 3>&1 4>&2
-printf '%s %s\n' "$(install_text "Журнал установки" "Installation log")" "$install_log" >&3
-exec >>"$install_log" 2>&1
+printf '%s %s\n' "$(install_text "Журналы установки" "Installation logs")" "$install_log_dir" >&3
+
+# stdout и stderr идут в один поток. Терминал получает только ошибки и этапы.
+install_log_pipe="$install_log_dir/.stream"
+mkfifo -m 600 "$install_log_pipe"
+LC_ALL=C awk -v full="$install_log" -v ok="$install_ok_log" -v attention="$install_attention_log" '
+    function record(file, text) {
+      print text >> file
+      fflush(file)
+    }
+    {
+      record(full, $0)
+      line = $0
+      gsub(/\r/, "", line)
+      if (line ~ /^INSTALL_STAGE |^PLAY /) task = ""
+      if (line ~ /^TASK \[/) {
+        task = line
+        sub(/[[:space:]]+\*+$/, "", task)
+      }
+      if (line ~ /^skipping:|=> skipping:|^[[:space:]]*skipped:/) {
+        record(attention, (task == "" ? "" : task " | ") line)
+      } else if (line ~ /^\[WARNING\]|^[Ww][Aa][Rr][Nn][Ii][Nn][Gg]:|^W:|^Предупреждение:|WARNING!/) {
+        record(attention, line)
+      } else if (line ~ /^E:|^Err:|^curl:|^Ошибка:|^dpkg: error|^\[ERROR\]|^fatal:|^ERROR!?[:!]|^Error:|^Failed to / ||
+                 line ~ /[[:space:]](failed|unreachable)=[1-9][0-9]*/ || line ~ /^INSTALL_(FAILURE|CHECK_WARNING) /) {
+        record(attention, (line ~ /^fatal:/ && task != "" ? task " | " : "") line)
+        # Ansible can include module arguments in the fatal payload.
+        if (line ~ /^fatal:/) {
+          sub(/[[:space:]]*=>.*/, "", line)
+          if (task != "") line = task " | " line
+        }
+        sub(/^INSTALL_(FAILURE|CHECK_WARNING) /, "", line)
+        gsub(/https?:\/\/[^\/@[:space:]]+@/, "[URL credentials removed]@", line)
+        print line
+        fflush()
+      } else if (line ~ /^INSTALL_STAGE |^INSTALL_RESULT |^(ok|changed):|[[:space:]]ok=[0-9]+/) {
+        record(ok, line)
+        if (line ~ /[[:space:]]skipped=[1-9][0-9]*/) record(attention, line)
+      }
+    }
+  ' <"$install_log_pipe" >&4 &
+tracker_pid=$!
+exec {install_log_fd}>"$install_log_pipe"
+rm -f -- "$install_log_pipe"
+exec >&"$install_log_fd" 2>&1
 install_stage=""
+
 finish_install() {
   local rc=$?
+  trap - EXIT
   if [[ -n ${clone_dir:-} ]]; then
     rm -rf -- "$clone_dir"
   fi
   if (( rc != 0 )); then
-    printf '%s (%s, %s %d). %s %s\n' \
+    printf 'INSTALL_FAILURE %s (%s, %s %d). %s %s\n' \
       "$(install_text "Установка прервана" "Installation failed")" "$install_stage" \
-      "$(install_text "код" "exit code")" "$rc" "$(install_text "Журнал" "Log")" "$install_log" >&4
+      "$(install_text "код" "exit code")" "$rc" "$(install_text "Журнал" "Log")" "$install_log"
   fi
+  exec >&3 2>&4
+  exec {install_log_fd}>&-
+  if ! wait "$tracker_pid"; then
+    printf '%s %s\n' "$(install_text "Ошибка записи журналов" "Failed to write installation logs")" "$install_log_dir" >&2
+    if (( rc == 0 )); then rc=1; fi
+  fi
+  exit "$rc"
 }
 trap finish_install EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export PYTHONUNBUFFERED=1
 
 install_progress() {
   install_stage="$(install_text "$1" "$2")"
   printf '%s\n' "$install_stage" >&3
-  printf '\n%s\n' "$install_stage"
+  printf 'INSTALL_STAGE %s\n' "$install_stage"
+}
+
+install_result() {
+  printf '%s\n' "$1" >&3
+  printf 'INSTALL_RESULT %s\n' "$1"
 }
 
 ###################################################################
@@ -279,7 +343,7 @@ save_menu_language "$INSTALL_MENU_LANG"
 # в /root/.bitrix_env.
 install_progress "Установка СУБД, PHP и веб-служб" "Installing database, PHP and web services"
 if [[ -f "$SETUP_SCRIPT" ]]; then
-    DB_ENGINE="$DB_ENGINE" BS_VENDOR_DIR="$VENDOR_DIR_MENU" bash "$SETUP_SCRIPT"
+    BITRIXVM_TRACK_INSTALL=1 DB_ENGINE="$DB_ENGINE" BS_VENDOR_DIR="$VENDOR_DIR_MENU" bash "$SETUP_SCRIPT"
 else
     echo "Ошибка: не найден custom_bitrix_setup.sh ($SETUP_SCRIPT)" >&2
     exit 1
@@ -424,28 +488,24 @@ ansible-playbook "$DEST_DIR_MENU/$DIR_NAME_MENU/ansible/playbooks/${BS_ANSIBLE_P
   bx_cron_logs_path_file=${BS_BX_CRON_LOGS_PATH_FILE} \
   push_server_config=${BS_PUSH_SERVER_CONFIG}"
 
-exec >&3 2>&4
-printf '\n%s\n' "$(install_text "Окружение установлено" "Environment installed")";
-echo -e "\n";
-echo "Password for the user ${BS_USER_SERVER_SITES}:";
-echo "${site_user_password}";
-echo -e "\n";
-
-###################################################################
-# Итоговая проверка
-###################################################################
-echo "Проверка окружения:"
-echo "  ОС:     $(. /etc/os-release && echo "$PRETTY_NAME")"
-echo "  PHP:    $(php -r 'echo PHP_VERSION;' 2>/dev/null || echo 'не определена')"
-echo "  MySQL:  $(mysql --defaults-file=/root/.my.cnf -N -B -e 'SELECT VERSION();' 2>/dev/null || echo 'не определён')"
-echo "  Nginx:  $(nginx -v 2>&1 | sed 's#nginx/##; s#nginx version: ##' || echo 'не установлен')"
-echo "  Apache: $(apache2 -v 2>/dev/null | awk -F'[ /]' '/Server version/{print $4"/"$5}' || echo 'не установлен')"
-echo "  Node:   $(node -v 2>/dev/null || echo 'не установлен')"
-for s in mysql nginx apache2 "redis-server" "push-server"; do
-  echo "  ${s}: $(systemctl is-active "$s" 2>/dev/null || true)"
+install_result "$(install_text "Окружение установлено" "Environment installed")"
+install_result "$(install_text "Проверка окружения" "Environment check")"
+install_result "  ОС:     $(. /etc/os-release && echo "$PRETTY_NAME")"
+install_result "  PHP:    $(php -r 'echo PHP_VERSION;' 2>/dev/null || echo 'не определена')"
+install_result "  MySQL:  $(mysql --defaults-file=/root/.my.cnf -N -B -e 'SELECT VERSION();' 2>/dev/null || echo 'не определён')"
+install_result "  Nginx:  $(nginx -v 2>&1 | sed 's#nginx/##; s#nginx version: ##' || echo 'не установлен')"
+install_result "  Apache: $(apache2 -v 2>/dev/null | awk -F'[ /]' '/Server version/{print $4"/"$5}' || echo 'не установлен')"
+install_result "  Node:   $(node -v 2>/dev/null || echo 'не установлен')"
+for service in mysql nginx apache2 redis-server push-server; do
+  service_state="$(systemctl is-active "$service" 2>/dev/null || true)"
+  if [[ "$service_state" == active ]]; then
+    install_result "  ${service}: $service_state"
+  else
+    printf 'INSTALL_CHECK_WARNING %s: %s\n' "$service" "${service_state:-unknown}"
+  fi
 done
-echo -e "\nПароль root MySQL: /root/.my.cnf"
-echo -e "\n";
+# Пароль нужен администратору в терминале и не записывается в журналы.
+printf '\nPassword for the user %s:\n%s\n' "$BS_USER_SERVER_SITES" "$site_user_password" >&3
 
 END
 

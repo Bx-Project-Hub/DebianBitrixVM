@@ -1259,7 +1259,12 @@ else
     (umask 077; touch "$log_file") && chmod 600 "$log_file" || exit 1
     printf 'Установка базового окружения Bitrix. Журнал %s\n' "$log_file"
     status=0
-    bash /root/run.sh >>"$log_file" 2>&1 || status=$?
+    if [[ "${BITRIXVM_TRACK_INSTALL:-0}" == 1 ]]; then
+        set -o pipefail
+        bash /root/run.sh 2>&1 | tee -a "$log_file" || status=$?
+    else
+        bash /root/run.sh >>"$log_file" 2>&1 || status=$?
+    fi
     if (( status != 0 )); then
         printf 'Ошибка установки базового окружения Bitrix (код %d). Журнал %s\n' "$status" "$log_file" >&2
         exit "$status"
