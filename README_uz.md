@@ -50,3 +50,9 @@ O‘rnatuvchi ish boshida `/root/bitrixvm-install.*` katalogi yo‘lini ko‘rsa
 - `full.log` — Kontekstni tekshirish uchun APT, Ansible va skriptlarning to‘liq chiqishi.
 
 O‘rnatish to‘xtasa, avval `attention.log` faylini, keyin `full.log` dagi qo‘shni qatorlarni tekshiring. Shartli vazifaning o‘tkazib yuborilishi odatiy hol. Katalog faqat root uchun ochiq. Yakuniy parol terminalda alohida ko‘rsatiladi.
+
+## CMS va Bitrix24 ilovalari
+
+`8` bandi har bir qo‘shimcha holatini ko‘rsatadi. CMS ilovalari uchun `8 → 6`, Bitrix24 uchun `8 → 7` ni tanlang. Ikkala guruh Pandoc va bitta PDF konvertori — wkhtmltopdf yoki WeasyPrint — dan foydalanadi. Bitrix24 guruhi Tesseract va OCR uchun rus tili paketini ham o‘rnatadi.
+
+O‘rnatish avval tanlangan PDF konvertorini saqlaydi va paketlarni `dpkg` orqali tekshiradi. Bitrix24 guruhi o‘chirilganda umumiy paketlar saqlanadi. Bitrix24 ga xos paketlar o‘chirilgach, umumiy paketlarni CMS orqali o‘chirish mumkin. Avval APT o‘chirish rejasi tekshiriladi.

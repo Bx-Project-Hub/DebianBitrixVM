@@ -50,3 +50,9 @@ Gurnaýjy işe başlanda `/root/bitrixvm-install.*` bukjasynyň ýoluny görkez�
 - `full.log` — Ýagdaýy anyklamak üçin APT, Ansible we skriptleriň doly çykyşy.
 
 Gurnama dursa, ilki `attention.log` faýlyny, soňra `full.log` faýlyndaky goňşy setirleri barlaň. Şertli işiň geçirilmegi adaty ýagdaý. Bukja diňe root üçin elýeterli. Ahyrky parol terminalda aýratyn görkezilýär.
+
+## CMS we Bitrix24 programmalary
+
+`8` bendi her goşundynyň ýagdaýyny görkezýär. CMS programmalary üçin `8 → 6`, Bitrix24 üçin `8 → 7` saýlaň. Iki topar hem Pandoc we bir PDF öwrüjisini, wkhtmltopdf ýa-da WeasyPrint ulanýar. Bitrix24 topary Tesseract-y we OCR üçin rus dili paketini hem gurýar.
+
+Gurnama öň saýlanan PDF öwrüjisini saklaýar we paketleri `dpkg` arkaly barlaýar. Bitrix24 topary aýrylanda umumy paketler saklanýar. Bitrix24-e mahsus paketler aýrylandan soň umumy paketleri CMS arkaly aýryp bolýar. Ilki APT-niň aýyrmak meýilnamasy barlanýar.

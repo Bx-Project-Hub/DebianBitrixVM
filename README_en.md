@@ -50,3 +50,9 @@ The installer prints the path to its `/root/bitrixvm-install.*` directory at sta
 - `full.log` — The complete APT, Ansible and script output for context.
 
 If the installation stops, start with `attention.log` and check the surrounding output in `full.log`. A skipped conditional task is normal. Only root can access the directory. The generated password is shown separately in the terminal at the end.
+
+## CMS and Bitrix24 applications
+
+Menu item `8` shows the status of each add-on. Use `8 → 6` for CMS applications and `8 → 7` for Bitrix24. Both groups use Pandoc and one PDF converter, either wkhtmltopdf or WeasyPrint. The Bitrix24 group also installs Tesseract and its Russian OCR language package.
+
+Installation keeps the PDF converter already selected and verifies the packages through `dpkg`. Removing the Bitrix24 group keeps the shared packages. The CMS action can remove shared packages once the Bitrix24-specific packages have been removed. The installer checks the APT removal plan first.

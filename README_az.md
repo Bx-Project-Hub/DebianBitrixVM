@@ -50,3 +50,9 @@ Quraşdırıcı işə başlayanda `/root/bitrixvm-install.*` qovluğunun yolunu 
 - `full.log` — Konteksti yoxlamaq üçün APT, Ansible və skriptlərin tam çıxışı.
 
 Quraşdırma dayanarsa, əvvəl `attention.log` faylına, sonra `full.log` faylındakı yaxın sətirlərə baxın. Şərti tapşırığın ötürülməsi normaldır. Qovluğa yalnız root daxil ola bilər. Yekun parol terminalda ayrıca göstərilir.
+
+## CMS və Bitrix24 tətbiqləri
+
+`8` bəndi hər əlavənin vəziyyətini göstərir. CMS tətbiqləri üçün `8 → 6`, Bitrix24 üçün `8 → 7` seçin. Hər iki qrup Pandoc və bir PDF çeviricisindən, wkhtmltopdf və ya WeasyPrint-dən istifadə edir. Bitrix24 qrupu həmçinin Tesseract və rus dili üçün OCR paketini quraşdırır.
+
+Quraşdırma əvvəl seçilmiş PDF çeviricisini saxlayır və paketləri `dpkg` ilə yoxlayır. Bitrix24 qrupu silindikdə ortaq paketlər saxlanılır. Bitrix24-ə məxsus paketlər silindikdən sonra ortaq paketləri CMS vasitəsilə silmək olar. Əvvəlcə APT-nin silmə planı yoxlanılır.
