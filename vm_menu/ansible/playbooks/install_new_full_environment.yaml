@@ -254,7 +254,9 @@
         block: |
          server {
              listen 8893;
+             listen [::]:8893;
              listen 8894 default_server ssl;
+             listen [::]:8894 default_server ssl;
              server_name _;
 
              access_log off;

@@ -138,12 +138,26 @@ def render_apache_config(original, names):
     return "\n".join(lines) + ("\n" if original.endswith("\n") else "")
 
 
+def ensure_ipv6_listen(config):
+    for port in ("80", "443"):
+        if re.search(rf"(?m)^\s*listen\s+\[::\]:{port}\b", config):
+            continue
+        pattern = re.compile(rf"(?m)^(\s*)listen\s+{port}([^;]*);[ \t]*$")
+        config = pattern.sub(
+            lambda match: (f"{match[1]}listen {port}{match[2]};\n"
+                           f"{match[1]}listen [::]:{port}{match[2]};"),
+            config,
+        )
+    return config
+
+
 def render_config(original, names):
     config, count = SERVER_NAME.subn(
         lambda match: f"{match[1]}_ {' '.join(names)};", original
     )
     if count != 2 or not SSL_INCLUDE.search(config):
         raise RuntimeError("The default Nginx vhost has an unsupported layout")
+    config = ensure_ipv6_listen(config)
     if ACME_LOCATION not in config:
         config = re.sub(
             r"(?m)^(    server_name_in_redirect off;)$",
