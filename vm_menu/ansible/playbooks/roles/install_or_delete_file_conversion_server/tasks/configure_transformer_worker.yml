@@ -3,14 +3,14 @@
   include_tasks: execute_php_script.yml
   vars:
     php_script: transformers_install.php
-  when: transformer_core.stat.exists
+  when: transformer_portal_ready | bool
 
 - name: Ensure the portal setup was applied
   ansible.builtin.assert:
     that:
       - transformer_php_result.stdout_lines | select('match', '^BITRIXVM_TRANSFORMER:(un)?changed$') | list | length == 1
     fail_msg: The Bitrix API did not confirm the conversion settings.
-  when: transformer_core.stat.exists
+  when: transformer_portal_ready | bool
   no_log: true
 
 - name: Deploy the worker launcher
@@ -57,10 +57,20 @@
   command: systemd-tmpfiles --create /etc/tmpfiles.d/transformer.conf
   changed_when: false
 
-- name: Checking Bitrix transformer module presence
-  stat:
-    path: "{{ full_path_site }}/bitrix/modules/transformercontroller/tools/sys_workerd.php"
-  register: transformer_worker_script
+- name: Record pending portal configuration
+  ansible.builtin.copy:
+    content: "{{ full_path_site }}\n"
+    dest: /var/lib/bitrixvm-transformer.pending
+    owner: root
+    group: root
+    mode: '0644'
+  when: not transformer_portal_ready | bool
+
+- name: Clear pending state after successful portal configuration
+  ansible.builtin.file:
+    path: /var/lib/bitrixvm-transformer.pending
+    state: absent
+  when: transformer_portal_ready | bool
 
 - name: Apply the worker state for this portal
   ansible.builtin.systemd_service:
@@ -68,15 +78,21 @@
     state: >-
       {{ ('restarted' if transformer_launcher.changed or transformer_unit.changed or
           'BITRIXVM_TRANSFORMER:changed' in (transformer_php_result.stdout_lines | default([])) else 'started')
-         if transformer_worker_script.stat.exists else 'stopped' }}
-    enabled: "{{ transformer_worker_script.stat.exists }}"
+         if transformer_portal_ready | bool else 'stopped' }}
+    enabled: "{{ transformer_portal_ready | bool }}"
     daemon_reload: "{{ transformer_unit.changed }}"
+
+- name: Verify that the configured worker is running
+  ansible.builtin.command: systemctl is-active transformer.service
+  register: transformer_worker_state
+  changed_when: false
+  when: transformer_portal_ready | bool
 
 - name: Report worker availability
   ansible.builtin.debug:
     msg: >-
-      {{ 'Transformer worker is active' if transformer_worker_script.stat.exists else
-         'Transformer worker awaits the Bitrix transformercontroller module' }}
+      {{ 'Transformer worker is active' if transformer_portal_ready | bool else
+         'Transformer setup pending: install or restore Bitrix with transformer and transformercontroller, then run the conversion server installation again.' }}
 
 - name: Create bx_cleanup.sh
   copy:
@@ -89,7 +105,8 @@
 - name: Configure the cleanup cron job
   ansible.builtin.lineinfile:
     path: /etc/cron.d/bx_transformer
-    create: true
+    create: "{{ transformer_portal_ready | bool }}"
+    state: "{{ 'present' if transformer_portal_ready | bool else 'absent' }}"
     owner: root
     group: root
     mode: '0644'

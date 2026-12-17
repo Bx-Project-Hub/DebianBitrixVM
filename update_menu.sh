@@ -86,6 +86,18 @@ fi
 
 new_version="$(sed -n 's/^BS_VERSION_MENU="\(.*\)"$/\1/p' "$TMP_DIR/repo/$DIR_NAME_MENU/bash_scripts/config.sh" | head -n1)"
 
+# Refuse to replace an installed newer version, including a locally deployed build.
+[[ "$new_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "не удалось определить версию скачанного меню"
+installed_config="$DEST_DIR_MENU/$DIR_NAME_MENU/bash_scripts/config.sh"
+if [[ -f "$installed_config" ]]; then
+    current_version="$(sed -n 's/^BS_VERSION_MENU="\([0-9.]*\)"$/\1/p' "$installed_config" | head -n1)"
+    if [[ "$current_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] &&
+       [[ "$current_version" != "$new_version" ]] &&
+       [[ "$(printf '%s\n%s\n' "$new_version" "$current_version" | LC_ALL=C sort -V | tail -n1)" == "$current_version" ]]; then
+        fail "установлена более новая версия $current_version; загрузка $new_version отменена"
+    fi
+fi
+
 # --- 3. Раскладываем новое меню рядом ---------------------------------------
 rm -rf "$NEW_DIR"
 cp -a "$TMP_DIR/repo/$DIR_NAME_MENU" "$NEW_DIR" || fail "не удалось скопировать новое меню"

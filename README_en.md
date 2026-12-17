@@ -32,6 +32,7 @@ The main installer checks the platform and manifests, runs the base setup and ap
 - Support for **full-text search with Sphinx**.
 - Option to **install and configure a document conversion server (`LibreOffice`, `ImageMagick`)**.
 - Ability to **install and monitor Netdata**.
+- **Manage nftables firewall** in the menu: CMS and Bitrix24 input port status, toggle with persistent rules and SSH protection.
 
 ---
 
@@ -273,6 +274,8 @@ Choose Russian, English or automatic language selection for the menus and prompt
 
 Point DNS at the server first. If you include `www`, configure its DNS too. Allow HTTP-01 requests on port 80 to reach the server. In `B`, select the names for the certificate. The wizard reuses `bx-site`, checks origin and public HTTPS and rolls back configuration changes if validation fails. Browsers subscribe on `/bitrix/subws/`, mobile clients use `/bitrix/sub/` and PHP publishes locally on `127.0.0.1:8895/bitrix/pub/`.
 
+Manual `U` and `update_menu` also refuse to install a version older than the installed one. Reinstalling the same version is allowed. The version check uses the GitHub API with an uncached raw fallback. If another session updates the files, returning to the main menu opens the newer installed version.
+
 ## Installation logs
 
 The installer prints the path to its `/root/bitrixvm-install.*` directory at startup. The terminal shows stages and recognized errors as they arrive.
@@ -283,11 +286,25 @@ The installer prints the path to its `/root/bitrixvm-install.*` directory at sta
 
 If the installation stops, start with `attention.log` and check the surrounding output in `full.log`. A skipped conditional task is normal. Only root can access the directory. The generated password is shown separately in the terminal at the end.
 
+Menu operations using Ansible (including site creation, SSL issuance, portal binding and add-on management) display progress, the outcome, errors and result messages. Every operation stores its complete output in a separate `/root/bitrixvm-menu.XXXXXX` directory with `full.log`, `success.log` and `attention.log`. The path is displayed before execution. Details of skipped conditional tasks are available in `attention.log`. Only root can access the directory.
+
 ## CMS and Bitrix24 applications
 
 Menu item `8` shows the status of each add-on. Use `8 → 6` for CMS applications and `8 → 7` for Bitrix24. Both groups use Pandoc and one PDF converter, either wkhtmltopdf or WeasyPrint. The Bitrix24 group also installs Tesseract and its Russian OCR language package.
 
 Installation keeps the PDF converter already selected and verifies the packages through `dpkg`. Removing the Bitrix24 group keeps the shared packages. The CMS action can remove shared packages once the Bitrix24-specific packages have been removed. The installer checks the APT removal plan first.
+
+## File conversion server
+
+Menu `8 → 2 → 1` installs LibreOffice, RabbitMQ, FFmpeg and PHP AMQP. The worker requires an installed Bitrix core and both `transformer` and `transformercontroller`. If the files are missing, the dashboard shows `awaiting Bitrix`. After installing or restoring the portal it shows `awaiting setup`. Repeat `8 → 2 → 1` for the same site to configure the portal and start the worker. When `active`, test a small file conversion in the portal. If a configured worker fails to start, check `systemctl status transformer` and `journalctl -u transformer`.
+
+## Firewall management
+
+The full-width firewall panel below the dashboard shows the local IPv4/IPv6 input rules: `+` allowed, `-` closed, `?` unknown. The initial installation permits SSH `22/tcp`, limited ICMP/ICMPv6, HTTP `80/tcp` and HTTPS `443/tcp`, loopback and established/related connections. Other inbound ports are closed. Updating the menu preserves existing rules. A permitted port does not indicate a listening service or availability through the provider firewall.
+
+Shared CMS / Bitrix24 ports are 22, 80 and 443/tcp plus ping. Additional Bitrix24 ports: 5222/5223 (legacy XMPP), 8890/8891 (NTLM), 8893/8894 (legacy direct Push), 8895 (local publishing), 8010–8015 (Push subscription) and 9010–9011/tcp (Push publishing). Keep publishing/back-end ports closed publicly; clustered access requires a trusted network. System/local ports: 19999/tcp (optional Netdata), 67/68/udp (DHCP), 137/138/udp and 139/445/tcp (NetBIOS/SMB), 5353/1900/udp (mDNS/SSDP). The latter local-network ports should remain closed publicly. Netdata uses HTTPS `/netdata/` by default; its direct port is managed separately and its removal preserves manually selected rules.
+
+Use **Server → F**. Enter a port number to toggle it immediately; 80 and 443 require confirmation with an explanation. SSH and ping are read-only, and 0 returns to the main menu. Opening permits all source addresses. The helper validates, backs up and updates selected input rules and `/etc/nftables.conf`. Backups are under `/root/backup_vm_menu/firewall.*`. Nonstandard input chains or a mismatch between live and persistent allowed ports prevent changes. Verify with `nft list chain inet filter input`, `nft -c -f /etc/nftables.conf` and `systemctl is-active nftables`.
 
 # **Support, Localization, and Suggestions**
 If you have questions or suggestions, join:

@@ -32,6 +32,7 @@ Mühit **1C-Bitrix rəsmi sənədləşməsinə** əsasən yığılıb — [«Deb
 - **Sphinx ilə tam mətn axtarışı** dəstəyi.
 - **Sənəd konvertasiya serverinin (`LibreOffice`, `ImageMagick`) quraşdırılması və konfiqurasiyası** imkanı.
 - **Netdata quraşdırmaq və monitorinq aparmaq** imkanı.
+- Menyudan **nftables firewall idarəetməsi**: CMS və Bitrix24 giriş portlarının vəziyyəti, qaydaların saxlanması və SSH qorunması.
 
 ---
 
@@ -267,6 +268,8 @@ Menyu və sorğular üçün rus dilini, ingilis dilini və ya avtomatik seçimi 
 
 Domenin DNS qeydlərini, lazım gəlsə `www` qeydini bu serverə yönəldin. HTTP-01 sorğuları 80-ci portdan serverə çatmalıdır. `B` bölməsində sertifikata daxil ediləcək adları seçin. Köməkçi mövcud `bx-site` saytından istifadə edir, HTTPS-i birbaşa və ictimai ünvan vasitəsilə yoxlayır. Xəta zamanı əvvəlki konfiqurasiyanı bərpa edir. Brauzerlər `/bitrix/subws/`, mobil müştərilər `/bitrix/sub/` vasitəsilə abunə olur. PHP hadisələri yerli `127.0.0.1:8895/bitrix/pub/` ünvanında dərc edir.
 
+Əl ilə işə salınan `U` və `update_menu` quraşdırılmış versiyadan köhnə versiyanı bloklayır. Eyni versiyanı yenidən quraşdırmaq olar. Versiya yoxlaması GitHub API və köhnə keşsiz ehtiyat raw sorğusundan istifadə edir. Başqa sessiya faylları yenilədikdə əsas menyuya qayıdış yeni quraşdırılmış versiyanı açır.
+
 ## Quraşdırma jurnalları
 
 Quraşdırıcı işə başlayanda `/root/bitrixvm-install.*` qovluğunun yolunu göstərir. Terminal mərhələləri və aşkar edilən xətaları yarandığı anda göstərir.
@@ -277,11 +280,25 @@ Quraşdırıcı işə başlayanda `/root/bitrixvm-install.*` qovluğunun yolunu 
 
 Quraşdırma dayanarsa, əvvəl `attention.log` faylına, sonra `full.log` faylındakı yaxın sətirlərə baxın. Şərti tapşırığın ötürülməsi normaldır. Qovluğa yalnız root daxil ola bilər. Yekun parol terminalda ayrıca göstərilir.
 
+Ansible vasitəsilə menyu əməliyyatları (sayt yaratmaq, SSL buraxmaq, portalı bağlamaq və əlavələri idarə etmək daxil olmaqla) mərhələləri, yekunu, xətaları və nəticə mesajlarını göstərir. Hər əməliyyatın tam çıxışı `full.log`, `success.log` və `attention.log` faylları olan ayrıca `/root/bitrixvm-menu.XXXXXX` qovluğunda saxlanılır. Yol işə başlamazdan əvvəl göstərilir. Ötürülən şərti tapşırıqların təfərrüatları `attention.log` faylında mövcuddur. Qovluğa yalnız root daxil ola bilər.
+
 ## CMS və Bitrix24 tətbiqləri
 
 `8` bəndi hər əlavənin vəziyyətini göstərir. CMS tətbiqləri üçün `8 → 6`, Bitrix24 üçün `8 → 7` seçin. Hər iki qrup Pandoc və bir PDF çeviricisindən, wkhtmltopdf və ya WeasyPrint-dən istifadə edir. Bitrix24 qrupu həmçinin Tesseract və rus dili üçün OCR paketini quraşdırır.
 
 Quraşdırma əvvəl seçilmiş PDF çeviricisini saxlayır və paketləri `dpkg` ilə yoxlayır. Bitrix24 qrupu silindikdə ortaq paketlər saxlanılır. Bitrix24-ə məxsus paketlər silindikdən sonra ortaq paketləri CMS vasitəsilə silmək olar. Əvvəlcə APT-nin silmə planı yoxlanılır.
+
+## Fayl çevirmə serveri
+
+`8 → 2 → 1` bəndi LibreOffice, RabbitMQ, FFmpeg və PHP AMQP quraşdırır. İşçi üçün quraşdırılmış Bitrix nüvəsi və `transformer`, `transformercontroller` modulları tələb olunur. Fayllar yoxdursa, panel Bitrix gözləmə vəziyyətini göstərir. Portal quraşdırıldıqdan və ya bərpa olunduqdan sonra sazlama gözlənilir. Portalı sazlamaq və işçini başlatmaq üçün eyni sayt üzrə `8 → 2 → 1` bəndini təkrarlayın. `active` olduqda portalda kiçik faylın çevrilməsini yoxlayın. Sazlanmış işçi başlamazsa, `systemctl status transformer` və `journalctl -u transformer` əmrlərini yoxlayın.
+
+## Firewall idarəetməsi
+
+İdarə panelinin altındakı tam enli blok IPv4/IPv6 giriş qaydalarını göstərir: `+` açıq, `-` bağlı, `?` naməlum. Yeni quraşdırmada SSH `22/tcp`, sürəti məhdud ICMP/ICMPv6, HTTP `80/tcp`, HTTPS `443/tcp`, loopback və established/related bağlantıları açıqdır. Digər giriş portları bağlıdır. Menyu yenilənməsi mövcud qaydaları saxlayır. Açıq port xidmətin işləməsini və ya provayder firewall-ından keçidi təsdiq etmir.
+
+CMS və Bitrix24 üçün ümumi 22, 80, 443/tcp və ping. Bitrix24 əlavə portları: 5222/5223 (köhnə XMPP), 8890/8891 (NTLM), 8893/8894 (köhnə birbaşa Push), 8895 (yerli nəşr), 8010–8015 (Push abunəsi), 9010–9011/tcp (Push nəşri). Daxili portları ictimai şəbəkədə bağlı saxlayın, klaster üçün yalnız etibarlı şəbəkədən istifadə edin. Xidmət portları: 19999/tcp (isteğe bağlı Netdata), 67/68/udp (DHCP), 137/138/udp və 139/445/tcp (NetBIOS/SMB), 5353/1900/udp (mDNS/SSDP). Yerli şəbəkə portları ictimai giriş üçün bağlı olmalıdır. Netdata HTTPS `/netdata/` vasitəsilə əlçatandır; birbaşa port ayrıca idarə olunur, silinmə seçilmiş qaydaları saxlayır.
+
+**Server → F** bəndində port nömrəsini daxil edib vəziyyətini dəyişin. 80 və 443 üçün izahlı təsdiq tələb olunur, SSH və ping yalnız baxış üçündür, 0 əsas menyuya qayıdır. Açmaq bütün ünvanlara giriş verir. Qaydalar yoxlanılır və `/etc/nftables.conf` faylında saxlanılır, ehtiyat nüsxə `/root/backup_vm_menu/firewall.*` qovluğundadır. Qeyri-standart giriş zənciri və ya aktiv/saxlanmış port uyğunsuzluğu dəyişikliyi bloklayır. Yoxlama: `nft list chain inet filter input`, `nft -c -f /etc/nftables.conf`, `systemctl is-active nftables`.
 
 # **Dəstək, lokalizasiya və təkliflər**
 Əgər sualınız və ya təklifiniz varsa, aşağıdakı qrupa qoşulun:

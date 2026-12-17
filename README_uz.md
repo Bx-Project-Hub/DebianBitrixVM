@@ -32,6 +32,7 @@ Asosiy o‘rnatuvchi platforma va manifestlarni tekshiradi, dastlabki sozlashni 
 - **Sphinx bilan to'liq matn qidiruvini** qo‘llab-quvvatlash.
 - **Hujjatlarni konvertatsiya qilish serverini (`LibreOffice`, `ImageMagick`) o‘rnatish va sozlash** imkoniyati.
 - **Netdata o‘rnatish va monitoring qilish** imkoniyati.
+- Menyudan **nftables fayrvolini boshqarish**: CMS va Bitrix24 kirish portlari holati, qoidalarni saqlash va SSH himoyasi.
 
 ---
 
@@ -266,6 +267,8 @@ Menyu va so‘rovlar uchun rus, ingliz tilini yoki avtomatik tanlovni belgilang.
 
 Domenning DNS yozuvlarini, kerak bo‘lsa `www` yozuvini shu serverga yo‘naltiring. HTTP-01 so‘rovlari 80-port orqali serverga yetib borishi kerak. `B` ustasida sertifikatga kiritiladigan nomlarni tanlang. U mavjud `bx-site` saytini ishlatadi, HTTPS’ni bevosita va ochiq manzil orqali tekshiradi. Xato bo‘lsa, avvalgi konfiguratsiya tiklanadi. Brauzerlar `/bitrix/subws/`, mobil mijozlar `/bitrix/sub/` orqali obuna bo‘ladi. PHP hodisalarni mahalliy `127.0.0.1:8895/bitrix/pub/` orqali yuboradi.
 
+Qo‘lda ishga tushiriladigan `U` va `update_menu` o‘rnatilganidan eski versiyani bloklaydi. Xuddi shu versiyani qayta o‘rnatish mumkin. Versiya tekshiruvi GitHub API va eski keshsiz zaxira raw so‘rovidan foydalanadi. Boshqa seans fayllarni yangilasa, asosiy menyuga qaytganda yangi o‘rnatilgan versiya ochiladi.
+
 ## O‘rnatish jurnallari
 
 O‘rnatuvchi ish boshida `/root/bitrixvm-install.*` katalogi yo‘lini ko‘rsatadi. Terminalda bosqichlar va aniqlangan xatolar paydo bo‘lishi bilan chiqadi.
@@ -276,11 +279,25 @@ O‘rnatuvchi ish boshida `/root/bitrixvm-install.*` katalogi yo‘lini ko‘rsa
 
 O‘rnatish to‘xtasa, avval `attention.log` faylini, keyin `full.log` dagi qo‘shni qatorlarni tekshiring. Shartli vazifaning o‘tkazib yuborilishi odatiy hol. Katalog faqat root uchun ochiq. Yakuniy parol terminalda alohida ko‘rsatiladi.
 
+Ansible orqali bajariladigan menyu amallari (sayt yaratish, SSL chiqarish, portalni bog‘lash va qo‘shimchalarni boshqarish) bosqichlar, yakun, xatolar va natija xabarlarini ko‘rsatadi. Har bir amalning to‘liq chiqishi `full.log`, `success.log` va `attention.log` fayllari bo‘lgan alohida `/root/bitrixvm-menu.XXXXXX` katalogida saqlanadi. Yo‘l ishga tushirishdan oldin ko‘rsatiladi. O‘tkazib yuborilgan shartli vazifalar tafsilotlari `attention.log` faylida mavjud. Katalog faqat root uchun ochiq.
+
 ## CMS va Bitrix24 ilovalari
 
 `8` bandi har bir qo‘shimcha holatini ko‘rsatadi. CMS ilovalari uchun `8 → 6`, Bitrix24 uchun `8 → 7` ni tanlang. Ikkala guruh Pandoc va bitta PDF konvertori — wkhtmltopdf yoki WeasyPrint — dan foydalanadi. Bitrix24 guruhi Tesseract va OCR uchun rus tili paketini ham o‘rnatadi.
 
 O‘rnatish avval tanlangan PDF konvertorini saqlaydi va paketlarni `dpkg` orqali tekshiradi. Bitrix24 guruhi o‘chirilganda umumiy paketlar saqlanadi. Bitrix24 ga xos paketlar o‘chirilgach, umumiy paketlarni CMS orqali o‘chirish mumkin. Avval APT o‘chirish rejasi tekshiriladi.
+
+## Fayllarni konvertatsiya qilish serveri
+
+`8 → 2 → 1` bandi LibreOffice, RabbitMQ, FFmpeg va PHP AMQP ni o‘rnatadi. Ishchi uchun o‘rnatilgan Bitrix yadrosi hamda `transformer` va `transformercontroller` modullari kerak. Fayllar mavjud bo‘lmasa, panel Bitrix kutilayotganini ko‘rsatadi. Portal o‘rnatilgach yoki tiklangach, sozlash kutiladi. Portalni sozlab, ishchini ishga tushirish uchun o‘sha saytga `8 → 2 → 1` bandini takrorlang. `active` holatida portalda kichik fayl konvertatsiyasini sinang. Sozlangan ishchi ishga tushmasa, `systemctl status transformer` va `journalctl -u transformer` ni tekshiring.
+
+## Fayrvolni boshqarish
+
+Boshqaruv panellari ostidagi to‘liq kenglikdagi blok IPv4/IPv6 kirish qoidalarini ko‘rsatadi: `+` ochiq, `-` yopiq, `?` noma’lum. Yangi o‘rnatishda SSH `22/tcp`, tezligi cheklangan ICMP/ICMPv6, HTTP `80/tcp`, HTTPS `443/tcp`, loopback va established/related ulanishlari ruxsat etiladi. Boshqa kirish portlari yopiq. Menyu yangilanishi mavjud qoidalarni saqlaydi. Ochiq port xizmat ishlashini yoki provayder fayrvolidan o‘tishni tasdiqlamaydi.
+
+CMS va Bitrix24 uchun umumiy 22, 80, 443/tcp va ping. Bitrix24 qo‘shimcha portlari: 5222/5223 (eski XMPP), 8890/8891 (NTLM), 8893/8894 (eski bevosita Push), 8895 (mahalliy nashr), 8010–8015 (Push obunasi), 9010–9011/tcp (Push nashri). Ichki portlarni ochiq internetda yopiq tuting, klaster uchun faqat ishonchli tarmoqdan foydalaning. Xizmat portlari: 19999/tcp (ixtiyoriy Netdata), 67/68/udp (DHCP), 137/138/udp va 139/445/tcp (NetBIOS/SMB), 5353/1900/udp (mDNS/SSDP). Mahalliy tarmoq portlari internet uchun yopiq bo‘lsin. Netdata HTTPS `/netdata/` orqali ochiladi, to‘g‘ridan-to‘g‘ri port alohida boshqariladi, o‘chirish tanlangan qoidalarni saqlaydi.
+
+**Server → F** bandida port raqamini kiriting va holatini almashtiring. 80 va 443 uchun tushuntirish bilan tasdiq so‘raladi, SSH va ping faqat ko‘rish uchun, 0 asosiy menyuga qaytaradi. Ochish barcha manzillarga ruxsat beradi. Qoidalar tekshiriladi va `/etc/nftables.conf` da saqlanadi, zaxira nusxasi `/root/backup_vm_menu/firewall.*` katalogida. Nostandart kirish zanjiri yoki faol/saqlangan portlar tafovuti o‘zgarishni bloklaydi. Tekshirish: `nft list chain inet filter input`, `nft -c -f /etc/nftables.conf`, `systemctl is-active nftables`.
 
 # **Qo‘llab-quvvatlash, lokalizatsiya va takliflar**
 Savollaringiz yoki takliflaringiz bo‘lsa, qo‘shiling:

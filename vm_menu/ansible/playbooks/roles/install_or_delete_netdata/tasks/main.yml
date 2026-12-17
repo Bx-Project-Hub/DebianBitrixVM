@@ -18,45 +18,11 @@
         creates: /usr/sbin/netdata
       when: not netdata_kickstart.stat.exists
 
-    # --- Firewall: open the Netdata port in nftables ---
-    # 'command -v' — встроенная команда shell, модуль command её не выполняет,
-    # поэтому наличие nft проверяем через stat.
-    - name: Checking nftables availability
-      stat:
-        path: "{{ nft_binary | default('/usr/sbin/nft') }}"
-      register: nft_bin
-
-    - name: Checking the nftables config file
-      stat:
-        path: "{{ nftables_config }}"
-      register: nft_config
-
-    - name: Allowing the Netdata port in the nftables config
-      blockinfile:
-        path: "{{ nftables_config }}"
-        marker: "        # {mark} netdata (port {{ netdata_port }})"
-        insertafter: "{{ nftables_anchor }}"
-        block: "        tcp dport {{ netdata_port }} accept comment \"netdata\""
-      when:
-        - nft_bin.stat.exists
-        - nft_config.stat.exists | default(false)
-
-    - name: Applying the Netdata rule to the running ruleset
-      shell: |
-        set -e
-        if ! nft list chain inet filter input 2>/dev/null | grep -q "dport {{ netdata_port }}"; then
-          nft add rule inet filter input tcp dport {{ netdata_port }} accept comment "netdata"
-        fi
-      when:
-        - nft_bin.stat.exists
-        - nft_config.stat.exists | default(false)
-      changed_when: true
-
-    - name: Reporting the opened port
+    - name: Report Netdata access
       debug:
         msg:
-          - "Порт {{ netdata_port }}/tcp открыт в nftables (http://<IP>:{{ netdata_port }})."
-          - "Прямая ссылка также выводится в меню под панелью «Установлено»."
+          - "Netdata доступен через HTTPS сайта по пути /netdata/."
+          - "Прямой порт {{ netdata_port }}/tcp можно открыть отдельно в меню управления фаерволом (F)."
 
     - name: Copying nginx directory to /etc/{{ service_nginx_name }}
       copy:
@@ -184,33 +150,6 @@
         name: netdata
         state: absent
       ignore_errors: yes
-
-    # --- Firewall: close the Netdata port ---
-    - name: Checking nftables availability before removal
-      stat:
-        path: "{{ nft_binary | default('/usr/sbin/nft') }}"
-      register: nft_bin_remove
-
-    - name: Checking the nftables config file before removal
-      stat:
-        path: "{{ nftables_config }}"
-      register: nft_config_remove
-
-    - name: Removing the Netdata rule from the nftables config
-      blockinfile:
-        path: "{{ nftables_config }}"
-        marker: "        # {mark} netdata (port {{ netdata_port }})"
-        state: absent
-      when:
-        - nft_bin_remove.stat.exists
-        - nft_config_remove.stat.exists | default(false)
-
-    - name: Reloading nftables without the Netdata rule
-      command: nft -f {{ nftables_config }}
-      when:
-        - nft_bin_remove.stat.exists
-        - nft_config_remove.stat.exists | default(false)
-      changed_when: true
 
     - name: Restarting Nginx
       systemd:

@@ -478,6 +478,46 @@ function dashboard_panel_line() {
     printf '%s' "${line:3}"
 }
 
+function firewall_records() {
+    python3 "$dir/../helpers/firewall/manage.py" list 2>/dev/null
+}
+
+# Wrap port badges at the full dashboard width, keeping every recommended port visible.
+function render_firewall_panel() {
+    local records="$1" id group port state recommendation last_group="" plain="" colored=""
+    local cell cell_color color symbol inner=$(( BS_STATUS_PANEL_WIDTH - 2 ))
+    panel_top "$(t fw.title)"
+    status_panel_row "$(t fw.legend)"
+    while IFS=$'\t' read -r id group port state recommendation; do
+        [[ -n "$port" ]] || continue
+        if [[ "$group" != "$last_group" ]]; then
+            [[ -z "$plain" ]] || status_panel_row "$plain" "$colored"
+            status_panel_row "$(t "fw.group.$group")" "${C_BOLD}$(t "fw.group.$group")${C_RESET}"
+            plain=""
+            colored=""
+            last_group="$group"
+        fi
+        case "$state" in
+            open) color="$C_GREEN"; symbol="+" ;;
+            closed) color="$C_RED"; symbol="-" ;;
+            *) color="$C_YELLOW"; symbol="?" ;;
+        esac
+        cell="${port} ${symbol}"
+        cell_color="${port} ${color}${symbol}${C_RESET}"
+        if [[ -n "$plain" ]] && (( ${#plain} + 3 + ${#cell} > inner )); then
+            status_panel_row "$plain" "$colored"
+            plain=""
+            colored=""
+        fi
+        if [[ -n "$plain" ]]; then plain+="   "; colored+="   "; fi
+        plain+="$cell"
+        colored+="$cell_color"
+    done <<< "$records"
+    [[ -z "$plain" ]] || status_panel_row "$plain" "$colored"
+    if [[ -z "$records" ]]; then status_panel_row "$(t fw.unavailable)"; fi
+    panel_bottom
+}
+
 function render_dashboard() {
     local -a panels=() slots=(left middle right)
     local -a left=() middle=() right=()
@@ -525,6 +565,10 @@ function render_dashboard() {
         done
         printf '\n'
     done
+    # The additional panel spans the same horizontal area as the dashboard grid.
+    BS_STATUS_PANEL_WIDTH=$(( columns * (BS_STATUS_PANEL_WIDTH + 5) - 5 ))
+    render_firewall_panel "${FIREWALL_RECORDS:-$(firewall_records)}"
+    printf '\n'
 }
 
 # Панель состояния сервера. Данные собираются в do_load_menu (collect_status_panel).
@@ -707,6 +751,33 @@ function addon_service_status() {
     t ext.status_service "$state"
 }
 
+# The worker depends on a restored/installed portal and successful API setup.
+function transformer_portal_files_ready() {
+    local root="$1"
+    [[ -n "$root" && -f "$root/bitrix/modules/main/include/prolog_before.php" &&
+       -d "$root/bitrix/modules/transformer" &&
+       -f "$root/bitrix/modules/transformercontroller/tools/sys_workerd.php" ]]
+}
+
+function transformer_display_state() {
+    local state root enabled
+    state="$(get_service_state transformer)"
+    if [[ "$state" == inactive ]]; then
+        root="$(systemctl show -p WorkingDirectory --value transformer.service 2>/dev/null)" || root=""
+        enabled="$(systemctl show -p UnitFileState --value transformer.service 2>/dev/null)" || enabled=""
+        if [[ -f /var/lib/bitrixvm-transformer.pending ]] ||
+            { [[ "$enabled" == disabled && -n "$root" ]] && ! transformer_portal_files_ready "$root"; }; then
+            if transformer_portal_files_ready "$root"; then
+                t conv.await_config
+            else
+                t conv.await_portal
+            fi
+            return
+        fi
+    fi
+    printf '%s' "$state"
+}
+
 function addon_conversion_status() {
     local worker broker
     worker="$(systemctl show -p LoadState --value transformer.service 2>/dev/null)" || true
@@ -716,7 +787,7 @@ function addon_conversion_status() {
     elif [[ -z "$broker" || "$broker" == not-found || ! -x /usr/bin/libreoffice ]]; then
         t ext.status_partial
     else
-        t ext.status_conversion "$(get_service_state transformer)" "$(get_service_state rabbitmq-server)"
+        t ext.status_conversion "$(transformer_display_state)" "$(get_service_state rabbitmq-server)"
     fi
 }
 
@@ -804,6 +875,9 @@ function menu_autoupdate_schedule() {
 # или не запущен — тогда строка в меню не выводится.
 function netdata_stats_hint() {
     systemctl is-active --quiet netdata 2>/dev/null || return 0
+    # The direct address is useful only when the firewall explicitly allows the port.
+    awk -F '\t' '$3 == "19999/tcp" && $4 == "open" { found=1 } END { exit !found }' \
+        <<< "${FIREWALL_RECORDS:-$(firewall_records)}" || return 0
 
     # CURRENT_SERVER_IP может содержать многострочный блок «Сетевые интерфейсы и IP»
     local host
@@ -935,7 +1009,11 @@ function render_environment_panel() {
         status_panel_row "$(t env.addon_services)"
         local unit state
         while read -r unit; do
-            state="$(get_service_state "$unit")"
+            if [[ "$unit" == transformer ]]; then
+                state="$(transformer_display_state)"
+            else
+                state="$(get_service_state "$unit")"
+            fi
             status_panel_row "  ${unit}=${state}" "  $(service_badge "$unit" "$state")"
         done <<< "$ENV_ADDON_UNITS"
     else

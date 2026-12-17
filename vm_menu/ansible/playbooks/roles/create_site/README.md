@@ -7,3 +7,5 @@ Entry point: `create_site.yaml` or menu item `2`. The playbook expects an instal
 - Both modes install Nginx and Apache virtual hosts. HTTPS setup and agent scheduling depend on the playbook inputs.
 
 After the run, check both web-server configurations and open the intended host. For `link` sites, also verify that the shared resources resolve to the intended source.
+
+Menu item `2` shows compact Ansible progress and the final recap. The complete run is recorded under `/root/bitrixvm-menu.XXXXXX` (`full.log`, `success.log`, `attention.log`), including skipped conditional tasks. The menu reports the playbook exit code on failure.

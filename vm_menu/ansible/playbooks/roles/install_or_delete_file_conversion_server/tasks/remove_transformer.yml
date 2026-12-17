@@ -28,6 +28,7 @@
     path: "{{ item }}"
     state: absent
   loop:
+    - "/var/lib/bitrixvm-transformer.pending"
     - "/var/run/transformer"
     - "/var/log/transformer"
     - "/etc/systemd/system/transformer.service"

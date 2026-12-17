@@ -6,7 +6,7 @@
 # При необходимости любую настройку можно изменить в этом файле.
 
 # General settings
-BS_VERSION_MENU="2.12.17"
+BS_VERSION_MENU="2.12.20"
 BS_PATH_SITES="/var/www/html"
 # Путь к установленному меню (используется для перезапуска после обновления)
 BS_PATH_MENU_FILE="/root/vm_menu/menu.sh"
@@ -214,6 +214,7 @@ BS_SMTP_PATH_WRAPP_SCRIPT_SH="/usr/local/bin/msmtp_wrapper.sh"
 # Menu update settings
 BS_BRANCH_UPDATE_MENU="master"
 BS_REPOSITORY_URL_FILE_VERSION="https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/${BS_BRANCH_UPDATE_MENU}/vm_menu/bash_scripts/config.sh"
+BS_REPOSITORY_URL_FILE_VERSION_API="https://api.github.com/repos/Bx-Project-Hub/DebianBitrixVM/contents/vm_menu/bash_scripts/config.sh?ref=${BS_BRANCH_UPDATE_MENU}"
 BS_URL_SCRIPT_UPDATE_MENU="https://raw.githubusercontent.com/Bx-Project-Hub/DebianBitrixVM/${BS_BRANCH_UPDATE_MENU}/update_menu.sh"
 BS_REPOSITORY_URL="https://github.com/Bx-Project-Hub/DebianBitrixVM/"
 BS_CHECK_UPDATE_MENU_MINUTES=10

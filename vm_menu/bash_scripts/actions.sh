@@ -4,12 +4,52 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$dir/i18n.sh"
 [[ -n "${BS_MENU_LANG_CURRENT:-}" ]] || i18n_init
 
+# Keep the verbose Ansible stream in a private directory for each menu operation.
+run_menu_playbook() {
+  local log_dir rc tracker_rc
+  local -a statuses
+  if ! log_dir=$(mktemp -d /root/bitrixvm-menu.XXXXXX); then
+    printf '%s\n' "$(t tracker.log_error /root)" >&2
+    return 1
+  fi
+  if ! (umask 077; touch "$log_dir/full.log" "$log_dir/success.log" "$log_dir/attention.log"); then
+    printf '%s\n' "$(t tracker.log_error "$log_dir")" >&2
+    return 1
+  fi
+  printf '\n   %s\n' "$(t tracker.logs "$log_dir")"
+
+  # Keep both the command and logger exit codes, even with errexit/pipefail.
+  if ANSIBLE_STDOUT_CALLBACK=default ANSIBLE_NOCOLOR=1 ANSIBLE_FORCE_COLOR=0 \
+       ANSIBLE_DISPLAY_SKIPPED_HOSTS=true ANSIBLE_DISPLAY_OK_HOSTS=true PYTHONUNBUFFERED=1 \
+       ansible-playbook "$@" 2>&1 | LC_ALL=C awk \
+       -v full="$log_dir/full.log" -v ok="$log_dir/success.log" \
+       -v attention="$log_dir/attention.log" -f "$dir/menu_tracker.awk"; then
+    statuses=("${PIPESTATUS[@]}")
+  else
+    statuses=("${PIPESTATUS[@]}")
+  fi
+  rc=${statuses[0]}
+  tracker_rc=${statuses[1]}
+  if (( tracker_rc != 0 )); then
+    printf '   %s\n' "$(t tracker.log_error "$log_dir")" >&2
+    (( rc != 0 )) || rc=$tracker_rc
+  fi
+  if (( rc != 0 )); then
+    printf 'EXIT_CODE %s\n' "$rc" >> "$log_dir/attention.log"
+    printf '   %s\n' "$(t tracker.failed "$rc" "$log_dir/attention.log")" >&2
+  else
+    printf '   %s\n' "$(t tracker.done "$log_dir/attention.log")"
+  fi
+  return "$rc"
+}
+
 action_create_site(){
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_CREATE_SITE}")
 
   pb_redirect_http_to_https=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_ENABLE_OR_DISABLE_REDIRECT_HTTP_TO_HTTPS}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  local rc=0
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "domain=${domain} \
   mode=${mode} \
   db_name=${db_name} \
@@ -46,9 +86,10 @@ action_create_site(){
   bx_cron_logs_path_file=${BS_BX_CRON_LOGS_PATH_FILE} \
   push_server_config=${BS_PUSH_SERVER_CONFIG} \
   pb_redirect_http_to_https=${pb_redirect_http_to_https} \
-  ansible_run_playbooks_params=${BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS}"
+  ansible_run_playbooks_params=${BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS}" || rc=$?
 
-  press_any_key_to_return_menu;
+  press_any_key_to_return_menu
+  return "$rc"
 }
 
 action_check_new_version_menu(){
@@ -67,8 +108,12 @@ action_check_new_version_menu(){
   file_time=$(stat -c %Y "$file_temp_config" 2>/dev/null) || file_time=0
   if (( current_time - file_time >= BS_CHECK_UPDATE_MENU_MINUTES * 60 )); then
     temp_config="$(mktemp "$cache_dir/config.XXXXXX")" || return 1
-    if curl -fsSL -m 5 -o "$temp_config" "$BS_REPOSITORY_URL_FILE_VERSION" 2>/dev/null; then
-      mv -f "$temp_config" "$file_temp_config"
+    if curl -fsSL -m 5 -H 'Accept: application/vnd.github.raw' \
+        -o "$temp_config" "$BS_REPOSITORY_URL_FILE_VERSION_API" 2>/dev/null ||
+       curl -fsSL -m 5 -o "$temp_config" "${BS_REPOSITORY_URL_FILE_VERSION}?t=${current_time}" 2>/dev/null; then
+      if grep -Eq '^BS_VERSION_MENU="[0-9]+\.[0-9]+\.[0-9]+"$' "$temp_config"; then
+        mv -f "$temp_config" "$file_temp_config"
+      fi
     fi
     rm -f "$temp_config"
   fi
@@ -98,8 +143,10 @@ function action_update_menu() {
 
     local update_rc=0
     local update_script
-    if update_script="$(mktemp)"; then
-        if curl -fsSL "${BS_URL_SCRIPT_UPDATE_MENU}" -o "$update_script" && [[ -s "$update_script" ]]; then
+    if [[ -x /usr/local/bin/update_menu ]]; then
+        /usr/local/bin/update_menu || update_rc=$?
+    elif update_script="$(mktemp)"; then
+        if curl -fsSL "${BS_URL_SCRIPT_UPDATE_MENU}?t=$(date +%s)" -o "$update_script" && [[ -s "$update_script" ]]; then
             bash "$update_script" || update_rc=$?
         else
             update_rc=1
@@ -228,7 +275,7 @@ function action_change_php_version() {
 action_get_lets_encrypt_certificate(){
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_GET_LETS_ENCRYPT_CERTIFICATE}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "domain=${domain} \
   path_site=${path_site} \
   email=${email} \
@@ -247,7 +294,7 @@ action_get_lets_encrypt_certificate(){
 action_enable_or_disable_redirect_http_to_https(){
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_ENABLE_OR_DISABLE_REDIRECT_HTTP_TO_HTTPS}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "path_site=${path_site} \
   user_server_sites=${BS_USER_SERVER_SITES} \
   group_user_server_sites=${BS_GROUP_USER_SERVER_SITES} \
@@ -279,7 +326,7 @@ action_delete_site(){
   local pb
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_DELETE_SITE}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "site=${site} \
   full_path_site=${full_path_site} \
   type=${type} \
@@ -309,7 +356,7 @@ action_install_or_delete_sphinx(){
   esac
 
   local rc=0
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "sphinx_action=${sphinx_action} \
   sphinx_package=${BS_SPHINX_PACKAGE} \
   sphinx_service_name=${BS_SPHINX_SERVICE_NAME}" || rc=$?
@@ -335,7 +382,7 @@ action_install_or_delete_netdata(){
     *) echo "$(t action.unknown_netdata "${netdata_action}")" >&2; return 1 ;;
   esac
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "netdata_action=${netdata_action} \
   service_nginx_name=${BS_SERVICE_NGINX_NAME} \
   group_user_server_sites=${BS_GROUP_USER_SERVER_SITES}"
@@ -369,15 +416,18 @@ action_install_or_delete_file_conversion_server(){
       full_path_site:$root, bx_transformer_bx_ansible_owner:$owner, bx_transformer_bx_ansible_group:$group,
       bx_transformer_bx_ansible_executer:$owner, bx_transformer_rabbitmq_user:$broker_user,
       bx_transformer_domains:[$portal_host], user_server_sites:$owner, service_apache_name:$apache}')" || return 1
-  ansible-playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || converted_rc=$?
+  run_menu_playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || converted_rc=$?
 
   if (( converted_rc != 0 )); then
       printf '\n   %s\n' "$(t conv.failed "$converted_rc")" >&2
   elif [[ "$file_conversion_server_action" == INSTALL ]]; then
       if [[ "$(get_service_state transformer)" == active ]]; then
           printf '\n   %s\n' "$(t conv.ready)"
-      else
+      elif [[ -f /var/lib/bitrixvm-transformer.pending ]] && ! transformer_portal_files_ready "$full_path_site"; then
           printf '\n   %s\n' "$(t conv.pending)"
+      else
+          printf '\n   %s\n' "$(t conv.worker_failed)" >&2
+          converted_rc=1
       fi
   fi
   press_any_key_to_return_menu
@@ -396,7 +446,7 @@ action_install_or_delete_postgresql(){
     *) echo "$(t action.unknown_postgres "${postgres_action}")" >&2; return 1 ;;
   esac
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "postgres_action=${postgres_action} \
   postgres_preset=${BS_POSTGRES_PRESET} \
   postgres_database=${BS_POSTGRES_DATABASE} \
@@ -484,7 +534,7 @@ action_install_or_delete_apps(){
   local pb extra_vars rc=0
   pb="$(realpath "$dir/$BS_PATH_ANSIBLE_PLAYBOOKS/$BS_ANSIBLE_PB_INSTALL_OR_DELETE_APPS")" || return 1
   extra_vars="$(jq -cn --arg action "${apps_action^^}" --args       '{apps_packages:$ARGS.positional,apps_action:$action}' "${packages[@]}")" || return 1
-  ansible-playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || rc=$?
+  run_menu_playbook "$pb" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$extra_vars" || rc=$?
   if (( rc != 0 )); then
     printf '\n   %s\n' "$(t apps.failed "$rc")" >&2
   elif [[ "$apps_action" == install ]]; then
@@ -506,7 +556,7 @@ action_install_or_delete_memcached(){
     *) echo "$(t action.unknown_memcached "${memcached_action}")" >&2; return 1 ;;
   esac
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "memcached_action=${memcached_action} \
   php_version=${CURRENT_PHP_VERSION:-} \
   memcached_package=${BS_MEMCACHED_PACKAGE} \
@@ -530,7 +580,7 @@ action_manage_restore_script(){
     *) echo "$(t action.unknown_restore "${restore_action}")" >&2; return 1 ;;
   esac
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "restore_script_action=${restore_action} \
   site=${SELECTED_SITE} \
   path_sites=${BS_PATH_SITES} \
@@ -580,7 +630,7 @@ action_settings_push_server(){
   local pb
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_SETTINGS_PUSH_SERVER}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "push_domain=${push_domain} \
   push_cert_path=${push_cert_path:-} \
   push_key_path=${push_key_path:-} \
@@ -602,7 +652,7 @@ action_settings_smtp_site(){
   local pb
   pb=$(realpath "$dir/${BS_PATH_ANSIBLE_PLAYBOOKS}/${BS_ANSIBLE_PB_SETTINGS_SMTP_SITES}")
 
-  ansible-playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
+  run_menu_playbook "${pb}" $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS \
   -e "is_actions_account=Y \
   site=${site:-${account_name}} \
   account_name=${account_name} \

@@ -2,9 +2,14 @@
 Description=Transformer worker daemon
 After=network.target
 After=rabbitmq-server.service mysqld.service
+ConditionPathExists={{ full_path_site }}/bitrix/modules/main/include/prolog_before.php
+ConditionPathIsDirectory={{ full_path_site }}/bitrix/modules/transformer
+ConditionPathExists={{ full_path_site }}/bitrix/modules/transformercontroller/tools/sys_workerd.php
+ConditionPathExists=!/var/lib/bitrixvm-transformer.pending
 
 [Service]
 Type=forking
+PIDFile=/run/transformer/workerd.pid
 RuntimeDirectory=transformer
 RuntimeDirectoryMode=0775
 ExecStart=/bin/bash /usr/local/bin/transformer-workerd start

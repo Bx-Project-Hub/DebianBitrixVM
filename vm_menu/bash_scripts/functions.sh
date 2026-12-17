@@ -18,12 +18,19 @@ function do_load_menu() {
   fi
   collect_status_panel
   collect_environment_panel
+  FIREWALL_RECORDS="$(firewall_records)"
   SERVER_HOSTNAME="$(hostname -f 2>/dev/null || cat /etc/hostname 2>/dev/null)"
 }
 
 main_menu(){
     command=""
     until [[ "$command" == "0" ]]; do
+    # A separate update may replace files while this Bash process retains old functions.
+    local installed_version
+    installed_version="$(sed -n 's/^BS_VERSION_MENU="\([0-9.]*\)"$/\1/p' "${BS_PATH_MENU_FILE%/*}/bash_scripts/config.sh" 2>/dev/null | head -n1)"
+    if [[ -n "$installed_version" && -x "$BS_PATH_MENU_FILE" ]] && version_is_newer "$installed_version" "$BS_VERSION_MENU"; then
+        exec "$BS_PATH_MENU_FILE"
+    fi
     clear
 
     do_load_menu
@@ -102,6 +109,7 @@ main_menu(){
     echo -e "     ${C_YELLOW}D)${C_RESET} $(t menu.item_disk_benchmark)"
     echo -e "     ${C_YELLOW}S)${C_RESET} $(t menu.item_diagnostics)"
     echo -e "     ${C_YELLOW}B)${C_RESET} $(t menu.item_pool)"
+    echo -e "     ${C_YELLOW}F)${C_RESET} $(t fw.menu)"
     echo -e "     ${C_YELLOW}L)${C_RESET} $(t menu.item_language)"
 
     echo ""
@@ -134,6 +142,7 @@ main_menu(){
      "D"|"d") disk_benchmark; press_any_key_to_return_menu ;;
      "S"|"s") show_service_diagnostics ;;
      "B"|"b") bind_primary_portal; press_any_key_to_return_menu ;;
+     "F"|"f") manage_firewall ;;
      "L"|"l") change_menu_language ;;
      "H"|"h"|"?") show_help ;;
      "DELETE_SITE") delete_site ;;
@@ -180,6 +189,65 @@ menu_install_extensions(){
 ############################################################
 # Интерактивные действия меню
 ############################################################
+
+function manage_firewall() {
+    local records id group port state recommendation last_group command desired result="" color
+    local -A states=() labels=()
+    while true; do
+        clear
+        printf '\n   %s\n' "$(t fw.title)"
+        printf '   %s\n   %s\n\n' "$(t fw.scope)" "$(t fw.instructions)"
+        [[ -z "$result" ]] || printf '   %s\n\n' "$result"
+        result=""
+        records="$(firewall_records)"
+        states=(); labels=(); last_group=""
+        while IFS=$'\t' read -r id group port state recommendation; do
+            [[ -n "$port" ]] || continue
+            if [[ "$group" != "$last_group" ]]; then
+                printf '\n   %s%s%s\n' "$C_BOLD" "$(t "fw.group.$group")" "$C_RESET"
+                last_group="$group"
+            fi
+            case "$state" in
+                open) color="$C_GREEN" ;;
+                closed) color="$C_RED" ;;
+                *) color="$C_YELLOW" ;;
+            esac
+            printf '   %3s  %-10s %s%s%s  %s\n' "$id" "$port" "$color" \
+                "$(pad_right "$(t "fw.state.$state")" 12)" "$C_RESET" "$(t "fw.rec.$recommendation")"
+            [[ "$id" == '-' ]] || { states["$id"]="$state"; labels["$id"]="$port"; }
+        done <<< "$records"
+        printf '\n     0) %s\n' "$(t common.back_main)"
+        read -r -p "   $(t common.enter_command) " command || return
+        [[ "$command" == 0 ]] && return
+        if [[ ! "$command" =~ ^[0-9]{1,2}$ ]]; then
+            result="$(t common.unknown_command_short)"
+            continue
+        fi
+        if [[ -z "${states[$command]:-}" ]]; then
+            result="$(t common.unknown_command_short)"
+            continue
+        fi
+        state="${states[$command]}"
+        port="${labels[$command]}"
+        case "$state" in
+            open) desired=closed ;;
+            closed) desired=open ;;
+            *) result="$(t fw.unavailable)"; continue ;;
+        esac
+        if [[ "$port" == 80/tcp || "$port" == 443/tcp ]]; then
+            printf '\n   %s\n' "$(t "fw.critical.${port%/*}")"
+            if ! confirm_action "$(t fw.confirm "$port" "$(t "fw.state.$desired")")"; then
+                result="$(t common.cancelled)"
+                continue
+            fi
+        fi
+        if result="$(python3 "$dir/../helpers/firewall/manage.py" set "$command" "$desired" "$state" 2>&1)"; then
+            result="$(t fw.changed "$port" "$(t "fw.state.$desired")") · $(t fw.backup "$result")"
+        else
+            result="$(t fw.failed) $result"
+        fi
+    done
+}
 
 function show_sites_dirs() {
     clear
@@ -236,7 +304,7 @@ function add_site() {
     local mode_choice base
 
     while true; do
-        read -r -p "   $(t add.domain_prompt "$(t common.cancel_hint)"): " domain
+        read -r -p "   $(t add.domain_prompt "$(t common.cancel_hint)")" domain
         [[ "$domain" == "0" ]] && return
         if is_valid_domain "$domain"; then
             break
@@ -1169,7 +1237,7 @@ function bind_primary_portal() {
     vars="$(jq -cn --arg domain "$domain" --arg email "$email" --argjson www "$www" \
         --arg path "$BS_PATH_DEFAULT_SITE" \
         '{pool_domain:$domain, pool_email:$email, pool_www:$www, pool_document_root:$path}')" || return 1
-    if ansible-playbook "$dir/$BS_PATH_ANSIBLE_PLAYBOOKS/bind_primary_portal.yaml" \
+    if run_menu_playbook "$dir/$BS_PATH_ANSIBLE_PLAYBOOKS/bind_primary_portal.yaml" \
          $BS_ANSIBLE_RUN_PLAYBOOKS_PARAMS -e "$vars"; then
         printf '   %s\n' "$(t pool.ok)"
     else

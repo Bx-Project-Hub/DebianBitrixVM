@@ -32,6 +32,7 @@ Esasy gurnaýjy platformany we manifestleri barlaýar, deslapky sazlamany ýerin
 - **Sphinx bilen doly tekst gözlegini** goldamak.
 - **Resminamalary öwürmek hyzmatyny (`LibreOffice`, `ImageMagick`) gurnamak we sazlamak** mümkinçiligi.
 - **Netdata-y gurnamak we gözegçilik etmek** mümkinçiligi.
+- Menýudan **nftables faýerwolyny dolandyrmak**: CMS we Bitrix24 giriş portlarynyň ýagdaýy, kadalary saklamak we SSH goragy.
 
 ---
 
@@ -266,6 +267,8 @@ Menýu we soraglar üçin rus dilini, iňlis dilini ýa-da awtomatik saýlawy be
 
 Domeniň DNS ýazgylaryny, gerek bolsa `www` ýazgysyny şu serwere gönükdiriň. HTTP-01 soraglary 80-nji port arkaly serwere ýetmeli. `B` ussasynda sertifikata goşuljak atlary saýlaň. Ussa bar bolan `bx-site` saýtyny ulanýar, HTTPS-i göni we köpçülige açyk salgy arkaly barlaýar. Ýalňyşlyk ýüze çyksa, öňki sazlamalary dikeldýär. Brauzerler `/bitrix/subws/`, mobil müşderiler `/bitrix/sub/` arkaly abuna bolýarlar. PHP wakalary ýerli `127.0.0.1:8895/bitrix/pub/` salgysyna iberýär.
 
+El bilen işledilýän `U` we `update_menu` gurnalan wersiýadan köne wersiýany bloklaýar. Şol bir wersiýany gaýtadan gurmak bolýar. Wersiýa barlagy GitHub API we köne keşsiz ätiýaçlyk raw soragyny ulanýar. Başga sessiýa faýllary täzeleýän bolsa, esasy menýua dolanylanda täze gurnalan wersiýa açylýar.
+
 ## Gurnama žurnallary
 
 Gurnaýjy işe başlanda `/root/bitrixvm-install.*` bukjasynyň ýoluny görkezýär. Terminalda tapgyrlar we ýüze çykarylan ýalňyşlyklar şol bada görünýär.
@@ -276,11 +279,25 @@ Gurnaýjy işe başlanda `/root/bitrixvm-install.*` bukjasynyň ýoluny görkez�
 
 Gurnama dursa, ilki `attention.log` faýlyny, soňra `full.log` faýlyndaky goňşy setirleri barlaň. Şertli işiň geçirilmegi adaty ýagdaý. Bukja diňe root üçin elýeterli. Ahyrky parol terminalda aýratyn görkezilýär.
 
+Ansible arkaly ýerine ýetirilýän menýu amallary (saýt döretmek, SSL çykarmak, portaly baglamak we goşundylary dolandyrmak) tapgyrlary, jemini, ýalňyşlyklary we netije habarlaryny görkezýär. Her amalyň doly çykyşy `full.log`, `success.log` we `attention.log` faýllary bolan aýry `/root/bitrixvm-menu.XXXXXX` bukjasynda saklanýar. Ýol işe başlamazdan öň görkezilýär. Geçirilen şertli işleriň maglumatlary `attention.log` faýlynda elýeterlidir. Bukja diňe root üçin elýeterlidir.
+
 ## CMS we Bitrix24 programmalary
 
 `8` bendi her goşundynyň ýagdaýyny görkezýär. CMS programmalary üçin `8 → 6`, Bitrix24 üçin `8 → 7` saýlaň. Iki topar hem Pandoc we bir PDF öwrüjisini, wkhtmltopdf ýa-da WeasyPrint ulanýar. Bitrix24 topary Tesseract-y we OCR üçin rus dili paketini hem gurýar.
 
 Gurnama öň saýlanan PDF öwrüjisini saklaýar we paketleri `dpkg` arkaly barlaýar. Bitrix24 topary aýrylanda umumy paketler saklanýar. Bitrix24-e mahsus paketler aýrylandan soň umumy paketleri CMS arkaly aýryp bolýar. Ilki APT-niň aýyrmak meýilnamasy barlanýar.
+
+## Faýllary öwürmek serweri
+
+`8 → 2 → 1` bendi LibreOffice, RabbitMQ, FFmpeg we PHP AMQP paketlerini gurýar. Işçi üçin gurnalan Bitrix ýadrosy hem-de `transformer` we `transformercontroller` modullary gerek. Faýllar ýok bolsa, panel Bitrix-e garaşylýandygyny görkezýär. Portal gurlandan ýa-da dikeldilenden soň sazlama garaşylýar. Portaly sazlamak we işçini işletmek üçin şol bir saýtda `8 → 2 → 1` bendini gaýtalaň. `active` ýagdaýynda portalda kiçi faýly öwrüp barlaň. Sazlanan işçi başlamasa, `systemctl status transformer` we `journalctl -u transformer` buýruklaryny barlaň.
+
+## Faýerwoly dolandyrmak
+
+Dolandyryş panelleriniň aşagyndaky doly giňlikli bölüm IPv4/IPv6 giriş kadalaryny görkezýär: `+` açyk, `-` ýapyk, `?` näbelli. Täze gurnamada SSH `22/tcp`, çäklendirilen ICMP/ICMPv6, HTTP `80/tcp`, HTTPS `443/tcp`, loopback we established/related birikmeler rugsatlandyrylýar. Beýleki giriş portlary ýapyk. Menýu täzelenmesi bar bolan kadalary saklaýar. Açyk port hyzmatyň işleýändigini ýa-da prowaýder faýerwoly arkaly elýeterliligini tassyklamaýar.
+
+CMS we Bitrix24 üçin umumy 22, 80, 443/tcp we ping. Bitrix24 goşmaça portlary: 5222/5223 (köne XMPP), 8890/8891 (NTLM), 8893/8894 (köne göni Push), 8895 (ýerli neşir), 8010–8015 (Push abuna), 9010–9011/tcp (Push neşir). Içerki portlary köpçülikleýin ýapyk saklaň, klaster üçin diňe ygtybarly tor ulanyň. Hyzmat portlary: 19999/tcp (islege görä Netdata), 67/68/udp (DHCP), 137/138/udp we 139/445/tcp (NetBIOS/SMB), 5353/1900/udp (mDNS/SSDP). Ýerli tor portlary köpçülikleýin giriş üçin ýapyk bolmaly. Netdata HTTPS `/netdata/` arkaly elýeterli, göni port aýratyn dolandyrylýar, aýyrmak saýlanan kadalary saklaýar.
+
+**Serwer → F** bölüminde port belgisini girizip ýagdaýyny üýtgediň. 80 we 443 üçin düşündirişli tassyklama gerek, SSH we ping diňe görmek üçin, 0 esasy menýua gaýtarýar. Açmak ähli salgylara rugsat berýär. Kadalar barlanýar we `/etc/nftables.conf` faýlynda saklanýar, ätiýaçlyk nusgasy `/root/backup_vm_menu/firewall.*` içinde. Standart däl giriş zynjyry ýa-da işjeň we saklanan portlaryň tapawudy üýtgetmäni bloklaýar. Barlag: `nft list chain inet filter input`, `nft -c -f /etc/nftables.conf`, `systemctl is-active nftables`.
 
 # **Goldaw, lokalizasiýa we teklipler**
 Soraglaryňyz ýa-da teklipleriňiz bar bolsa, şu ýere goşulyň:

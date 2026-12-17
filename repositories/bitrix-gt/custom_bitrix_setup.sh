@@ -1005,7 +1005,7 @@ table inet filter {
         ip6 nexthdr ipv6-icmp limit rate 4/second accept
         ct state { established, related } accept comment "Accept traffic originated from us"
         tcp dport 22 accept comment "ssh"
-        tcp dport { 80, 443, 8893, 8894, 9010, 9011 } accept comment "web"
+        tcp dport { 80, 443 } accept comment "web"
     }
     chain forward {
         type filter hook forward priority 0;
