@@ -218,6 +218,7 @@
   copy:
     src: "nginx_files/ssl_conf/ssl_default.conf"
     dest: "/etc/{{ service_nginx_name }}/ssl_conf/ssl_{{ domain }}.conf"
+    force: no
 
 - name: Adding Nginx configuration file
   template:

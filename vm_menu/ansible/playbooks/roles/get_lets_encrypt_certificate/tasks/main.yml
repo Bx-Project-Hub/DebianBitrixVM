@@ -8,7 +8,7 @@
 
 - name: Getting SSL certificate
   shell: |
-        certbot certonly --webroot --webroot-path {{ path_site }} --non-interactive --agree-tos --expand --allow-subset-of-names --deploy-hook "systemctl restart nginx" --email {{ email }} -d {{ domain }} {% if is_www == 'Y' %}-d www.{{ domain }}{% endif %}
+        certbot certonly --webroot --webroot-path {{ path_site | quote }} --non-interactive --agree-tos --expand --allow-subset-of-names --deploy-hook "systemctl restart nginx" --email {{ email | quote }} -d {{ domain | quote }} {% if is_www == 'Y' %}-d www.{{ domain | quote }}{% endif %}
   args:
     creates: /etc/letsencrypt/live/{{ domain }}/fullchain.pem
   ignore_errors: yes
@@ -22,78 +22,82 @@
 #    user: "root"
 #  ignore_errors: yes
 
-- name: Searching domain directory
-  find:
-    paths: "{{ letsencrypt_live_dir }}"
-    file_type: directory
-    patterns: "{{ domain }}*"
-  register: found_directory_domain
+- name: Checking certificate directory for the domain {{ domain }}
+  stat:
+    path: "{{ letsencrypt_live_dir }}/{{ domain }}"
+  register: cert_domain_stat
 
-- name: Saving founded directory in variable
+- name: Saving certificate directory in variable
   set_fact:
-    cert_full_domain_directory: "{{ found_directory_domain.files | map(attribute='path') | list | first }}"
-  ignore_errors: yes
+    cert_full_domain_directory: >-
+      {{ (letsencrypt_live_dir ~ '/' ~ domain)
+         if (cert_domain_stat.stat.exists | default(false))
+            and (cert_domain_stat.stat.isdir | default(false))
+         else '' }}
 
-- name: Checking is default site
+- name: Selecting Nginx configuration for the site {{ domain }}
   set_fact:
-    nginx_config: "{{ domain }}.conf"
-  when: default_full_path_site != path_site
+    nginx_config: >-
+      {{ 'default.conf'
+         if (default_full_path_site | default('')) == path_site
+         else domain ~ '.conf' }}
+    ssl_config: >-
+      {{ 'ssl_default.conf'
+         if (default_full_path_site | default('')) == path_site
+         else 'ssl_' ~ domain ~ '.conf' }}
 
 - name: Checking Nginx configuration file
   stat:
     path: "{{ path_nginx_sites_conf }}/{{ nginx_config }}"
   register: real_nginx_config_file
 
-- name: Changing Nginx configuration
+- name: Configuring Nginx SSL certificate paths
   block:
-    - name: Setting variables
-      set_fact:
-        ssl_cert_full_path: "{{ cert_full_domain_directory }}/{{ file_fullchain }}"
-        ssl_cert_key_full_path: "{{ cert_full_domain_directory }}/{{ file_privkey }}"
+    - name: Ensuring ssl_conf directory exists
+      file:
+        path: "{{ path_nginx_sites_conf | dirname }}/ssl_conf"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
 
-    - name: loading Nginx configuration
-      slurp:
-        src: "{{ path_nginx_sites_conf }}/{{ nginx_config }}"
-      register: nginx_conf_data
-
-    - name: Processing Nginx configuration
-      set_fact:
-        new_nginx_conf: |
-          {%- set start = {'word': false} -%}
-          {% for line in nginx_conf_data.content | b64decode | split('\n') %}
-            {%- set stripped_line = line.strip() -%}
-            {%- if stripped_line == "### START PLEASE DONT DELETE OR EDIT THIS COMMENT MANAGED SSL CERTS. YOU CAN MAKE EDITS BETWEEN THESE COMMENTS ###" -%}
-              {%- if start.update({'word': true}) -%} {% endif -%}
-            {%- elif stripped_line == "### END PLEASE DONT DELETE OR EDIT THIS COMMENT MANAGED SSL CERTS. YOU CAN MAKE EDITS BETWEEN THESE COMMENTS ###" -%}
-              {%- if start.update({'word': false}) -%} {% endif -%}
-            {%- endif -%}
-            {%- if start.word -%}
-               {%- if 'include ' in line -%}
-                  {%- set line = line.replace('#', '') -%}
-                  {%- set line = '#' + line -%}
-                {%- endif -%}
-                {%- if 'ssl_certificate ' in line -%}
-                  {%- set line = line.replace(line.split('ssl_certificate')[1], ' ' + ssl_cert_full_path + ';') -%}
-                  {%- set line = line.replace('#', '') -%}
-                {%- elif 'ssl_certificate_key ' in line -%}
-                  {%- set line = line.replace(line.split('ssl_certificate_key')[1], ' ' + ssl_cert_key_full_path + ';') -%}
-                  {%- set line = line.replace('#', '') -%}
-                {%- endif -%}
-            {%- endif -%}
-            {{ line }}
-          {% endfor %}
-
-    - name: Saving new Nginx configuration
+    # Сертификат хранится в отдельном ssl_conf-файле сайта: его используют
+    # шаблоны Nginx, Push&Pull и другие задачи после выпуска сертификата.
+    - name: Writing certificate paths to ssl_conf/{{ ssl_config }}
       copy:
-        content: "{{ new_nginx_conf }}"
-        dest: "{{ path_nginx_sites_conf }}/{{ nginx_config }}"
+        content: |
+          ssl_certificate {{ cert_full_domain_directory }}/{{ file_fullchain }};
+          ssl_certificate_key {{ cert_full_domain_directory }}/{{ file_privkey }};
+        dest: "{{ path_nginx_sites_conf | dirname }}/ssl_conf/{{ ssl_config }}"
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Allowing ACME HTTP-01 challenge in Nginx configuration
+      blockinfile:
+        path: "{{ path_nginx_sites_conf }}/{{ nginx_config }}"
+        marker: "    # {mark} BitrixVM site ACME"
+        insertafter: '^[ \t]*listen[ \t]+80\b'
+        block: "    location ^~ /.well-known/acme-challenge/ {\n        root \"{{ path_site }}\";\n        try_files $uri =404;\n    }"
+      when: nginx_config != 'default.conf'
+
+    - name: Allowing ACME challenge through HTTP-to-HTTPS redirect
+      replace:
+        path: "{{ path_nginx_sites_conf }}/{{ nginx_config }}"
+        regexp: 'rewrite \^\(\.\*\)\$ https://\$host\$1 permanent;'
+        replace: 'rewrite ^(?!/\.well-known/acme-challenge/)(.*)$ https://$host$1 permanent;'
+
+    - name: Checking Nginx configuration
+      command: nginx -t
+      register: nginx_ssl_test
+      changed_when: false
 
     - name: Restarting Nginx
       systemd:
         name: "{{ service_nginx_name }}"
         state: restarted
 
-  when: cert_full_domain_directory != "" and real_nginx_config_file.stat.exists
+  when: cert_full_domain_directory | length > 0 and real_nginx_config_file.stat.exists
 
 - name: Creating of redirection HTTP to HTTPS enabled for the site {{ domain }}
   include_tasks: "tasks/redirect_http_to_https.yaml"

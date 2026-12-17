@@ -265,7 +265,7 @@ Menýu we soraglar üçin rus dilini, iňlis dilini ýa-da awtomatik saýlawy be
 
 ## Esasy portalyň domeni
 
-Domeniň DNS ýazgylaryny, gerek bolsa `www` ýazgysyny şu serwere gönükdiriň. HTTP-01 soraglary 80-nji port arkaly serwere ýetmeli. `B` ussasynda sertifikata goşuljak atlary saýlaň. Ussa bar bolan `bx-site` saýtyny ulanýar, HTTPS-i göni we köpçülige açyk salgy arkaly barlaýar. Ýalňyşlyk ýüze çyksa, öňki sazlamalary dikeldýär. Brauzerler `/bitrix/subws/`, mobil müşderiler `/bitrix/sub/` arkaly abuna bolýarlar. PHP wakalary ýerli `127.0.0.1:8895/bitrix/pub/` salgysyna iberýär.
+Domeniň DNS ýazgylaryny, gerek bolsa `www` ýazgysyny şu serwere gönükdiriň. HTTP-01 soraglary 80-nji port arkaly serwere ýetmeli. `B` ussasynda sertifikata goşuljak atlary saýlaň. Ussa bar bolan `bx-site` saýtyny ulanýar, HTTPS-i göni we köpçülige açyk salgy arkaly barlaýar. Ýalňyşlyk ýüze çyksa, öňki sazlamalary dikeldýär. Brauzerler `/bitrix/subws/`, mobil müşderiler `/bitrix/sub/` arkaly abuna bolýarlar. PHP wakalary ýerli `127.0.0.1:8895/bitrix/pub/` salgysyna iberýär. Ussa şeýle hem `bx-site` üçin Apache sazlamasynda `ServerName`/`ServerAlias` bahalaryny täzeläýär, şonuň üçin beýleki saýtlar döredilenden soň esasy domen işlemegini dowam edýär. Saýt sertifikaty berleninde onuň ýollary `/etc/nginx/ssl_conf/ssl_<domen>.conf` faýlyna ýazylýar, 80-nji portdaky `/.well-known/acme-challenge/` soraglary bolsa HTTPS-e ugrukdyrylmaýar.
 
 El bilen işledilýän `U` we `update_menu` gurnalan wersiýadan köne wersiýany bloklaýar. Şol bir wersiýany gaýtadan gurmak bolýar. Wersiýa barlagy GitHub API we köne keşsiz ätiýaçlyk raw soragyny ulanýar. Başga sessiýa faýllary täzeleýän bolsa, esasy menýua dolanylanda täze gurnalan wersiýa açylýar.
 

@@ -1,7 +1,7 @@
-ServerName redos
 ServerAdmin webmaster@localhost
 
 <VirtualHost *:8090>
+ServerName  {{ domain }}
 DocumentRoot  {{ document_root }}
 
 ErrorLog ${APACHE_LOG_DIR}/error_{{ domain }}_log

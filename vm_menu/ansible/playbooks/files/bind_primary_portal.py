@@ -17,6 +17,10 @@ import time
 NGINX = Path("/etc/nginx")
 DEFAULT = NGINX / "sites-available/default.conf"
 ENABLED = NGINX / "sites-enabled/default.conf"
+APACHE = Path("/etc/apache2")
+APACHE_DEFAULT = APACHE / "sites-available/default.conf"
+APACHE_ENABLED = APACHE / "sites-enabled/default.conf"
+APACHE_SERVER = re.compile(r"^[ \t]*Server(?:Name|Alias)\b")
 POOL_DOMAIN = NGINX / "bitrixvm-pool-domain"
 ACME_ROOT = Path("/var/lib/letsencrypt")
 RENEW_HOOK = Path("/etc/letsencrypt/renewal-hooks/deploy/bitrixvm-reload-nginx")
@@ -62,6 +66,11 @@ def reload_nginx():
     if "conflicting server name" in diagnostic:
         raise RuntimeError(diagnostic)
     run("systemctl", "reload", "nginx")
+
+
+def reload_apache():
+    run("apache2ctl", "configtest")
+    run("systemctl", "reload", "apache2")
 
 
 def curl(url, origin=False, status=False):
@@ -115,6 +124,20 @@ def check_endpoints(host, origin):
         print(f"{host}{path}: HTTP {code} ({'origin' if origin else 'public'})", flush=True)
 
 
+def render_apache_config(original, names):
+    lines = [line for line in original.splitlines() if not APACHE_SERVER.match(line)]
+    for index, line in enumerate(lines):
+        if re.match(r"^[ \t]*<VirtualHost\s+[^>]*>[ \t]*$", line):
+            insert = [f"ServerName  {names[0]}"]
+            if len(names) > 1:
+                insert.append("ServerAlias " + " ".join(names[1:]))
+            lines[index + 1:index + 1] = insert
+            break
+    else:
+        raise RuntimeError("The default Apache vhost has an unsupported layout")
+    return "\n".join(lines) + ("\n" if original.endswith("\n") else "")
+
+
 def render_config(original, names):
     config, count = SERVER_NAME.subn(
         lambda match: f"{match[1]}_ {' '.join(names)};", original
@@ -152,6 +175,8 @@ def bind(domain, root, email, with_www):
         raise RuntimeError("Invalid ACME email")
     if not root.is_dir() or not DEFAULT.is_file() or not ENABLED.samefile(DEFAULT):
         raise RuntimeError("The existing primary portal vhost was not found")
+    if not APACHE_DEFAULT.is_file() or not APACHE_ENABLED.exists() or not APACHE_ENABLED.samefile(APACHE_DEFAULT):
+        raise RuntimeError("The default Apache vhost was not found")
 
     site = DEFAULT.read_text()
     if not re.search(r'(?m)^\s*root\s+"?' + re.escape(str(root)) + r'"?\s*;', site):
@@ -164,8 +189,9 @@ def bind(domain, root, email, with_www):
         raise RuntimeError(f"Primary domain already bound to {previous_domain}; preserve that domain or migrate it explicitly")
     names = [domain, f"www.{domain}"] if with_www else [domain]
     config = render_config(site, names)
+    apache_config = render_apache_config(APACHE_DEFAULT.read_text(), names)
     ssl_target = NGINX / "ssl_conf/ssl_bitrixvm_pool.conf"
-    paths = [DEFAULT, ssl_target, POOL_DOMAIN, RENEW_HOOK]
+    paths = [DEFAULT, APACHE_DEFAULT, ssl_target, POOL_DOMAIN, RENEW_HOOK]
     settings = root / "bitrix/.settings.php"
     mobile_settings = None
     if settings.is_file() and not settings.is_symlink():
@@ -180,7 +206,7 @@ def bind(domain, root, email, with_www):
     originals = {}
     for path in paths:
         if path.exists():
-            copy = backup / path.name
+            copy = backup / str(path).lstrip("/").replace("/", "_")
             shutil.copy2(path, copy)
             if path.read_bytes() != copy.read_bytes():
                 raise RuntimeError(f"Backup verification failed for {path}")
@@ -200,8 +226,11 @@ def bind(domain, root, email, with_www):
 
     try:
         update(DEFAULT, config.encode())
+        update(APACHE_DEFAULT, apache_config.encode())
         if DEFAULT in changed:
             reload_nginx()
+        if APACHE_DEFAULT in changed:
+            reload_apache()
         atomic_write(probe, token.encode())
         for host in names:
             check_acme(host, token)
@@ -245,6 +274,8 @@ def bind(domain, root, email, with_www):
                 path.unlink(missing_ok=True)
         if DEFAULT in changed or ssl_target in changed:
             reload_nginx()
+        if APACHE_DEFAULT in changed:
+            reload_apache()
         raise RuntimeError(f"{error}. Configuration restored from {backup}") from error
     finally:
         probe.unlink(missing_ok=True)

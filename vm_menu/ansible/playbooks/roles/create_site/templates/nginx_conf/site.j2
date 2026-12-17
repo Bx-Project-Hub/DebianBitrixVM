@@ -6,6 +6,13 @@ server {
     server_name {{ domain }} www.{{ domain }};
     server_name_in_redirect off;
 
+    # BEGIN BitrixVM site ACME
+    location ^~ /.well-known/acme-challenge/ {
+        root "{{ path_sites }}/{{ domain }}";
+        try_files $uri =404;
+    }
+    # END BitrixVM site ACME
+
     # custom conf
     include custom_conf.d/section_listen_http/*.conf;
     include custom_conf.d/section_listen_http_and_https/*.conf;
@@ -24,7 +31,7 @@ server {
     root "{{ path_sites }}/{{ domain }}";
 
     # Redirect to ssl if need
-    if (-f {{ path_sites }}/{{ domain }}/.htsecure) { rewrite ^(.*)$ https://$host$1 permanent; }
+    if (-f {{ path_sites }}/{{ domain }}/.htsecure) { rewrite ^(?!/\.well-known/acme-challenge/)(.*)$ https://$host$1 permanent; }
 
     # site personal settings
     include custom_conf.d/site_settings/{{ domain }}/*.conf;

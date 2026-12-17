@@ -4,7 +4,7 @@ Entry point: `create_site.yaml` or menu item `2`. The playbook expects an instal
 
 - `mode=full` prepares a site directory, database, database user and Bitrix configuration. It uses bundled installation files when available.
 - `mode=link` creates links to the selected source site's shared resources. The source must have a Bitrix core.
-- Both modes install Nginx and Apache virtual hosts. HTTPS setup and agent scheduling depend on the playbook inputs.
+- Both modes install Nginx and Apache virtual hosts. Site Nginx templates reserve `/.well-known/acme-challenge/` for HTTP-01 and exclude it from the HTTP-to-HTTPS redirect. HTTPS setup and agent scheduling depend on the playbook inputs.
 
 After the run, check both web-server configurations and open the intended host. For `link` sites, also verify that the shared resources resolve to the intended source.
 
